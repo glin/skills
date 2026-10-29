@@ -39,6 +39,7 @@ Rules, distilled from the author's own edits of AI-drafted text:
 - Sections are two to four bullets, one fact each. Reach for a paragraph only when a causal chain needs it. A wall of accurate prose fails the same way a bullet wall does.
 - Keep load-bearing detail: repro steps, file:line references, real test results, links. The goal is not always shorter: fluff dies, substance stays or grows.
 - Concrete over abstract: real URLs, real numbers, real observed values instead of descriptions of them. A runnable command stays in a code block, never paraphrased into prose.
+- For a tradeoff or a lost behavior, state the old behavior, the new behavior, and what the reader will notice. Name the condition that triggers the new behavior.
 - Prefer the plain everyday word over a coined or evocative one that means the same thing, even where the code uses the coined one.
 - Never fabricate. No invented claims, test runs, or confidence the source did not have. Preserve honest uncertainty ("still thinking about what to do").
 
