@@ -2079,7 +2079,8 @@ def apply(repo: Repository, args, out) -> int:
     print(f"working-tree files rewritten: {len(disk.get('files', []))}", file=out)
     for path in disk.get("conflicts", []):
         print(f"conflict: {path} changed during the run and was not rewritten", file=out)
-    print("Run --verify next.", file=out)
+    if args.command == "plan":
+        print("Run --verify next.", file=out)
     return 1 if disk.get("conflicts") else 0
 
 
