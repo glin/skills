@@ -39,7 +39,7 @@ Personal agent skills for Claude Code and Codex. Each skill is a folder under [s
 | --- | --- |
 | [draft-pr-description](skills/draft-pr-description/SKILL.md) | Drafts a pull request title and body without opening the PR. |
 | [draft-gh-issue](skills/draft-gh-issue/SKILL.md) | Drafts an issue that matches the target repository's template. |
-| [gh-attach](skills/gh-attach/SKILL.md) | Uploads images, videos or files to GitHub and returns markdown to paste. |
+| [gh-attach](skills/gh-attach/SKILL.md) | Uses native GitHub media attachments, with a script for general files and Markdown links without posting. |
 
 ## Sessions
 

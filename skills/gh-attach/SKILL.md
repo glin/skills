@@ -1,81 +1,94 @@
 ---
 name: gh-attach
-description: "Upload local images, videos, or files to GitHub and get paste-ready markdown (inline image, inline video player, or download link) for an issue, PR, or comment body. Use when you need to embed a screenshot or a recorded video in GitHub from the command line, since gh has no attachment upload. Requires a github.com user_session cookie via GH_SESSION_TOKEN."
+description: "Use when attaching local files to GitHub issues, pull requests, or comments, including screenshots and recordings. Prefer native gh --attach for images and videos. Use the bundled uploader for PDFs, ZIPs, logs, or Markdown links without posting. Only the bundled uploader requires a browser session cookie."
 argument-hint: <file> [file...] [--repo owner/repo]
 allowed-tools: Bash(bash:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(file:*)
 ---
 
-# Attach files to GitHub from the CLI
+# Attach files to GitHub
 
-`gh` cannot upload the drag-and-drop attachments the GitHub web UI accepts. This skill reproduces that flow with a small script, so you can turn a local screenshot or video into a paste-ready reference:
+Choose the upload path from the file type and the user's authorized action. A request to upload attachments does not authorize creating or editing an issue, pull request, or comment.
 
-- images embed inline: `![name](url)`
-- videos render as an inline player: a bare `https://github.com/user-attachments/assets/...` URL
-- other files (PDF, zip, log) render as a download link: `[name](url)`
+## Native media uploads
+
+Prefer native `--attach` when the user authorizes publishing or editing content with images or videos. Require `gh` 2.99.0 or later, supported OAuth or PAT authentication, and repository write access.
+
+Use `--attach` on `gh issue` and `gh pr` create, edit, and comment commands. Uploads use normal `gh` authentication. Images render inline and videos render as players.
+
+```fish
+gh pr comment 123 --body-file comment.md --attach './screenshot.png#Error dialog' --attach demo.webm
+gh pr edit 123 --attach screenshot.png
+```
+
+Repeat `--attach` for multiple files. When the body references an attached local file, `gh` rewrites the path to the uploaded URL and preserves its alt text. Unreferenced attachments append to the body. An edit with only `--attach` preserves the existing body.
+
+A non-zero exit status does not prove that nothing was posted. Inspect any returned URL and existing content before retrying. Never rerun `create` if the issue or PR already exists. Retry only failed attachments. For comments, identify the posted comment and preserve its full body. Do not use `--edit-last` until the target comment is confirmed.
+
+GitHub App token support depends on the upload endpoint. Check [the upstream issue](https://github.com/cli/cli/issues/14309) for current support. Never switch to another account's browser cookie without authorization.
+
+## Script fallback
+
+Use the script for:
+
+- PDFs, ZIPs, logs, and other file types outside native media support.
+- Uploads that return Markdown without creating or editing an issue, PR, or comment, including attachments for a draft.
+- Native uploads that reject the available credential, when the user has authorized a suitable browser session.
 
 The script is `gh-attach.sh` in this skill's directory, written `$SKILL_DIR` below. The harness gives that location when it loads the skill. Never search the filesystem for it.
 
-## Prerequisites
+The script uploads assets to GitHub even when no body is posted. A draft-only request does not authorize uploads unless the user requests them.
 
-- `curl`, `jq`, `file`, and `gh` on PATH (`sqlite3` too, only for `--firefox`).
-- A github.com **`user_session`** cookie. This is not the `gh` OAuth token; that token does not work on the attachment endpoint. The script resolves it in this order: `--token`, `$GH_SESSION_TOKEN`, the token file `${XDG_CONFIG_HOME:-~/.config}/gh-attach/token`, then `--firefox`.
+### Prerequisites
 
-### Getting the cookie
+- `curl`, `jq`, `file`, and `gh` on `PATH`. `--firefox` also requires `sqlite3`.
+- An authenticated `gh` session for repository lookup, plus a github.com `user_session` cookie from an account with repository write access. A `gh` OAuth token does not authenticate the script's upload endpoint.
 
-It is a browser session cookie. Read it once:
+The script resolves the cookie in this order: `--token`, `$GH_SESSION_TOKEN`, `${XDG_CONFIG_HOME:-~/.config}/gh-attach/token`, then `--firefox`.
 
-- **Chrome/Edge/Brave**: open a logged-in github.com page, DevTools (F12) → Application → Storage → Cookies → `https://github.com` → copy the `user_session` value.
-- **Firefox**: it is stored in plaintext, so `gh-attach.sh --firefox` can read it directly, or: `sqlite3 ~/.mozilla/firefox/<profile>/cookies.sqlite "SELECT value FROM moz_cookies WHERE name='user_session' AND host LIKE '%github.com'"`
+### Cookie setup
 
-### Where to keep it
+For Chrome, Edge, or Brave, open a logged-in github.com page. In DevTools, select Application, Storage, Cookies, and `https://github.com`. Copy the `user_session` value. `--firefox` reads the first Firefox profile found. Check its signed-in GitHub account in the browser before uploading.
 
-Recommended: a dedicated file the script reads on demand, kept out of any git repo and out of shell configs. On-demand read means the token is not exported into every process's environment.
+Prefer a dedicated token file outside repositories and shell configuration. Reading it on demand keeps the cookie out of unrelated child processes' environments.
 
-```bash
+```fish
 mkdir -p ~/.config/gh-attach
-printf '%s' '<value>' > ~/.config/gh-attach/token
+printf '%s' '<cookie value>' > ~/.config/gh-attach/token
 chmod 600 ~/.config/gh-attach/token
 ```
 
-Alternatives: export `GH_SESSION_TOKEN` (convenient, but plaintext in whatever config sets it, and visible to every child process), or load it from a secret manager at shell start, e.g. fish: `set -x GH_SESSION_TOKEN (secret-tool lookup service github-session)`. Do not put the raw value in a dotfiles repo or any file inside a project.
+The script also accepts `GH_SESSION_TOKEN`. Keep the raw cookie out of dotfiles repositories and project files.
 
-## Usage
+### Uploads
 
-To call it by name, link `$SKILL_DIR/gh-attach.sh` into a directory on your `PATH`.
-
-```bash
-# Infers the repo from the current git workspace
-GH_SESSION_TOKEN=... bash "$SKILL_DIR/gh-attach.sh" screenshot.png
-
-# Multiple files, explicit repo
-bash "$SKILL_DIR/gh-attach.sh" shot1.png demo.webm report.pdf --repo owner/repo
-
-# Firefox convenience (reads the cookie for you)
-bash "$SKILL_DIR/gh-attach.sh" --firefox screenshot.png
+```fish
+bash "$SKILL_DIR/gh-attach.sh" report.pdf --repo owner/repo
+bash "$SKILL_DIR/gh-attach.sh" screenshot.png demo.webm
+bash "$SKILL_DIR/gh-attach.sh" --firefox build.log
 ```
 
-Each successful upload prints one paste-ready line on stdout. Pipe it straight into a body:
+Without `--repo`, the script infers the repository from the current Git workspace. Each successful upload prints one Markdown image, bare video URL, or download link. Save that output for the draft or an authorized publishing step.
 
-```bash
-gh issue create --title "Repro" --body "Steps:
+For an authorized comment containing a PDF and a screenshot, save the download link first:
 
-$(bash "$SKILL_DIR/gh-attach.sh" bug.png)
-"
+```fish
+bash "$SKILL_DIR/gh-attach.sh" report.pdf --repo owner/repo > attachment.md
 ```
 
-To confirm an upload without posting anything, GET the returned URL with the same cookie; a 200 means the asset resolved.
+Check the returned URL before posting. Follow redirects and use the same GitHub session. HTTP 200 confirms that the asset resolves. The script does not detect every HTTP upload failure.
 
-## Security
+Once the link resolves, append it to the body and post:
 
-`user_session` is **password-equivalent**: full, unscoped account access. Treat it like a password.
-- Prefer the `GH_SESSION_TOKEN` env var over the `--token` flag (a flag is visible in `ps`). The script never prints or logs the token.
-- Do not commit it or paste it into chat/issues.
-- It rotates: signing out of GitHub or the session expiring invalidates it. If it leaks, sign out or revoke it at Settings → Sessions.
-- For shared/CI use, extract from a dedicated bot account, not your own.
+```fish
+printf '\n\n' >> comment.md &&
+  cat attachment.md >> comment.md &&
+  gh pr comment 123 --repo owner/repo --body-file comment.md --attach screenshot.png
+```
 
-## Caveats
+### Security and limits
 
-- This uses GitHub's **undocumented** internal upload endpoint. It can change or break without notice; the script degrades to a non-zero exit and a stderr message rather than posting anything.
-- The `user_session` must belong to a user with **write access** to the target repo (the upload token only appears on repo pages you can write to).
-- Attachments inherit the repo's visibility: uploads to a private repo require auth to view.
-- The presigned S3 policy expires quickly (minutes), so each file gets a fresh policy per run.
+- The browser cookie grants full account access. Never commit it or paste it into chat, issues, or logs.
+- Keep `GH_SESSION_TOKEN` scoped to the upload process. Avoid `--token`, which exposes the cookie in process arguments. The script also passes the cookie to `curl` in process arguments.
+- Signing out or session expiry invalidates the cookie. If it leaks, revoke the session at GitHub Settings, Sessions.
+- Use an authorized dedicated bot account for shared or CI uploads.
+- The script uses an undocumented endpoint and returns a non-zero exit status on detected failures. Attachments inherit repository visibility.
