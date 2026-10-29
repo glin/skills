@@ -16,7 +16,10 @@ walk through a directory junction and delete the files behind it. This script in
   1. refuses a worktree whose own path is a link,
   2. walks the tree with lstat, never descends into a symbolic link, junction or mount
      point, and stops on any entry it cannot read or any nested Git checkout,
-  3. records every file and directory below each external link target without following links,
+  3. records every file and directory below each external link target without following links.
+     A target already missing at this point, such as a folder in a worktree that an earlier
+     entry of the same run removed, is reported under missing_link_targets, and its link is
+     unlinked like any other,
   4. unlinks every link, then walks again and stops if one remains,
   5. checks HEAD and the uncommitted files again, and keeps the tree when either changed,
   6. deletes the tree bottom-up, checks each directory again before it deletes the
@@ -224,6 +227,29 @@ def target_state(path: str) -> set[tuple[str, str]]:
     return entries
 
 
+def external_targets(root: str, links: list[str]) -> tuple[list[str], list[str]]:
+    """Split the targets of links outside root into those present and those already missing.
+
+    Only a target that does not exist counts as missing. Any other error reading a target
+    stops the removal.
+    """
+    present: list[str] = []
+    missing: list[str] = []
+    for link in links:
+        target = os.path.realpath(link)
+        if inside(target, root) or target in present or target in missing:
+            continue
+        try:
+            os.lstat(target)
+        except FileNotFoundError:
+            missing.append(target)
+            continue
+        except OSError as error:
+            raise Refused(f"cannot read linked target {target}: {error}") from error
+        present.append(target)
+    return present, missing
+
+
 def unlink(link: str) -> None:
     """Remove a link and never what it points at."""
     try:
@@ -325,11 +351,9 @@ def delete_tree(root: str, before_delete: Callable[[list[str]], None] | None = N
     receives the links, and it stops the removal by raising.
     """
     first = walk(root)
-    targets: dict[str, set[tuple[str, str]]] = {}
-    for link in first.links:
-        target = os.path.realpath(link)
-        if not inside(target, root) and target not in targets:
-            targets[target] = target_state(target)
+    present, missing = external_targets(root, first.links)
+    # A target that existed here must keep its entries through every later check.
+    targets = {target: target_state(target) for target in present}
     waits = Waits()
     for link in first.links:
         retried(unlink, link, waits)
@@ -342,7 +366,11 @@ def delete_tree(root: str, before_delete: Callable[[list[str]], None] | None = N
     check_targets(targets, "before deleting files")
     delete_contents(root, scan, waits)
     check_targets(targets, "after the delete")
-    return {"links": first.links, "link_targets": {target: len(entries) for target, entries in targets.items()}}
+    return {
+        "links": first.links,
+        "link_targets": {target: len(entries) for target, entries in targets.items()},
+        "missing_link_targets": missing,
+    }
 
 
 def changed_paths(path: str, ignored: set[str] = frozenset()) -> list[tuple[str, str]]:
@@ -542,7 +570,9 @@ def run(argv: list[str] | None = None) -> tuple[int, dict]:
             record.update(action="kept", reason=reason)
         elif arguments.dry_run:
             try:
-                record.update(action="would remove", links=walk(entry["path"]).links)
+                links = walk(entry["path"]).links
+                missing = external_targets(entry["path"], links)[1]
+                record.update(action="would remove", links=links, missing_link_targets=missing)
                 if not carried(arguments.repository, entry["head"]):
                     record["would_archive_as"] = archive_name(entry)
             except (OSError, RuntimeError) as error:

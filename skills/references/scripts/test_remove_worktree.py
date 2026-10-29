@@ -14,6 +14,7 @@ import importlib.util
 import errno
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -705,6 +706,60 @@ class RemoveWorktreeTests(unittest.TestCase):
         self.assertFalse(os.path.lexists(self.tree))
         self.assertNotIn(os.path.normcase(self.tree), self.registered())
         self.assertEqual(count_all(self.shared), self.shared_count)
+
+    def test_a_batch_removes_a_tree_linked_into_a_tree_removed_earlier(self) -> None:
+        donor = os.path.join(self.root, "worktrees", "donor")
+        dependent = os.path.join(self.root, "worktrees", "dependent")
+        self.add_tree("-b", "donor", path=donor)
+        modules = os.path.join(donor, "node_modules")
+        write(os.path.join(modules, "pkg", "index.js"))
+        self.add_tree("-b", "dependent", path=dependent)
+        os.makedirs(os.path.join(dependent, "scratch"))
+        make_link(os.path.join(dependent, "scratch", "node_modules"), modules)
+        code, report = self.run_script("--target", "main", donor, dependent)
+        self.assertEqual(code, 0, report)
+        self.assertEqual([record["action"] for record in report["worktrees"]], ["removed", "removed"], report)
+        missing = report["worktrees"][1]["missing_link_targets"]
+        self.assertEqual([same(path) for path in missing], [same(modules)], report)
+        self.assertEqual(report["worktrees"][0]["missing_link_targets"], [], report)
+        self.assertFalse(os.path.lexists(donor))
+        self.assertFalse(os.path.lexists(dependent))
+        self.assertEqual(count_all(self.shared), self.shared_count)
+
+    def test_a_target_missing_before_the_run_is_reported_and_its_link_unlinked(self) -> None:
+        self.add_tree("-b", "topic")
+        gone = os.path.join(self.root, "gone")
+        write(os.path.join(gone, "x.js"))
+        os.makedirs(os.path.join(self.tree, "scratch"))
+        make_link(os.path.join(self.tree, "scratch", "node_modules"), gone)
+        shutil.rmtree(gone)
+        for arguments, action in ((("--dry-run",), "would remove"), ((), "removed")):
+            with self.subTest(action):
+                code, report = self.run_script(*arguments, self.tree)
+                record = report["worktrees"][0]
+                self.assertEqual(code, 0, report)
+                self.assertEqual(record["action"], action, report)
+                self.assertEqual([same(path) for path in record["missing_link_targets"]], [same(gone)], report)
+        self.assertFalse(os.path.lexists(self.tree))
+        self.assertFalse(os.path.lexists(gone))
+        self.assertEqual(count_all(self.shared), self.shared_count)
+
+    def test_a_target_that_disappears_during_removal_stops_it(self) -> None:
+        self.add_tree("-b", "topic")
+        vanishing = os.path.join(self.root, "vanishing")
+        write(os.path.join(vanishing, "x.js"))
+        os.makedirs(os.path.join(self.tree, "scratch"))
+        make_link(os.path.join(self.tree, "scratch", "node_modules"), vanishing)
+        unlink = remove_worktree.unlink
+
+        def remove_target(link: str) -> None:
+            unlink(link)
+            if os.path.isdir(vanishing):
+                shutil.rmtree(vanishing)
+
+        with mock.patch.object(remove_worktree, "unlink", remove_target):
+            code, report = self.run_in_process(self.tree)
+        self.assert_kept_intact(code, report, f"linked target {os.path.realpath(vanishing)}")
 
     def test_all_keeps_a_locked_tree_and_a_busy_tree(self) -> None:
         locked = os.path.join(self.root, "worktrees", "locked-one")
