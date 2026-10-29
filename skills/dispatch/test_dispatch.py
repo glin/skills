@@ -42,8 +42,10 @@ if args[0] == "--help":
     legacy = os.environ.get("DISPATCH_TEST_ARC_HELP", "legacy") == "legacy"
     print("Usage: arc windows [--json]\\n       arc start --prompt-file PATH "
           + ("(--agent-run | --untagged)" if legacy else "[--agent-run]") + " [--name NAME]")
-elif args[:2] == ["start", "--help"]:
-    print("Usage: arc start --prompt-file PATH (--setup KEY | --provider claude|codex) [OPTIONS]")
+elif args == ["start", "--help"]:
+    print("Usage: arc start claude|codex [OPTIONS], or arc start --setup KEY [OPTIONS]")
+elif len(args) == 3 and args[0] == "start" and args[1] in ("claude", "codex") and args[2] == "--help":
+    print("Usage: arc start PROVIDER --prompt-file PATH [OPTIONS]")
     if not os.environ.get("DISPATCH_TEST_ARC_NO_COMPLETION"):
         print("  --completion manual|wait  With --arc-dispatch, select retained retrieval or waited completion.")
 elif args[0] == "windows":
@@ -53,12 +55,13 @@ elif args[0] == "windows":
     if case == "no-windows": windows = []
     print(json.dumps({"version": 1, "windows": windows, "complete": case != "incomplete"}))
 elif args[0] == "run":
+    if args[1] not in ("claude", "codex") or "--provider" in args: sys.exit(2)
     if "--completion" in args and args[args.index("--completion") + 1] == "wait":
         print(json.dumps({"launchId": "launch-1", "state": "observed", "eventId": "event-1", "outcome": "succeeded"}))
     else:
         print(json.dumps({"launchId": "launch-1", "transport": "standalone", "state": "starting"}))
     if "--arc-dispatch" in args and case != "pending":
-        print('ARC_DISPATCH_SESSION=' + json.dumps({"agent": args[args.index("--provider") + 1], "session_id": "child-1"}))
+        print('ARC_DISPATCH_SESSION=' + json.dumps({"agent": args[1], "session_id": "child-1"}))
 elif args[0] == "dispatch":
     if args[1] == "wait":
         counter = os.environ["DISPATCH_TEST_ARC_CALLS"]
@@ -71,6 +74,7 @@ elif args[0] == "dispatch":
     else:
         print(json.dumps({"launchId": "launch-1", "eventId": "event-1", "report": {"path": "r.md", "bytes": 7}, "text": "report\\n"}))
 else:
+    if args[0] != "start" or args[1] not in ("claude", "codex") or "--provider" in args: sys.exit(2)
     if case == "stderr-only":
         print("The selected Arc window is unavailable.", file=sys.stderr)
         sys.exit(1)
@@ -82,7 +86,7 @@ else:
     result = {"version": 1, "requestId": request, "status": case, "requester": None}
     if case == "refused": result["reason"] = "The requested setup is unavailable."
     if case in ("accepted", "accepted-with-errors"):
-        result.update(sessionId="12345678-1234-1234-1234-123456789abc", provider=args[args.index("--provider") + 1],
+        result.update(sessionId="12345678-1234-1234-1234-123456789abc", provider=args[1],
                       errors=["Name save failed"] if case == "accepted-with-errors" else [], link=None)
     if case == "missing-ack": result.pop("requestId")
     if case == "conflicting-refusal": result.update(status="refused", sessionId="already-started")
@@ -477,7 +481,7 @@ class ArcStartTests(ArcStubTestCase):
                     self.assertEqual(self.verbs(), ["windows", "--help", "start", "start"])
                     start = self.calls()[-1]
                     for flag, expected in (("--name", name), ("--model", "gpt-6.1-sol"),
-                                           ("--effort", "high"), ("--provider", "codex"), ("--service-tier", "fast"),
+                                           ("--effort", "high"), ("start", "codex"), ("--service-tier", "fast"),
                                            ("--permissions", "never"), ("--prompt-file", str(self.prompt_path))):
                         self.assertEqual(self.value(start, flag), expected)
                     self.assertNotIn("--agent-run", start)
@@ -618,7 +622,7 @@ class LaunchObservationTests(ArcStubTestCase):
         venv.EnvBuilder(with_pip=False, symlinks=os.name != "nt").create(interpreter_home)
         interpreter = interpreter_home / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         output = io.StringIO()
-        with unittest.mock.patch.dict(os.environ, self.env), \
+        with unittest.mock.patch.dict(os.environ, self.env, clear=True), \
                 unittest.mock.patch.object(dispatch.sys, "executable", str(interpreter)), redirect_stdout(output):
             code = dispatch.main(["--read-only", "--arc-dispatch", "--model", "sonnet", "--effort", "high",
                                   "--prompt", str(self.prompt_path), "--cwd", str(self.work_dir)])

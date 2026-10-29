@@ -8,7 +8,7 @@ Name the authorized outcome, exclusions, repository baseline, owned paths, check
 
 Carry requested model, reasoning effort, provider, and speed into every refreshed brief and launch. Apply [service-tier transport rules](model-providers.md#service-tier) when choosing native or dispatched workers.
 
-When a brief tells a worker how to launch a session or run a tool, write the full command line. Use only flags that the installed tool's `--help` lists. A flag copied from a sibling tool, such as `arc start --agent-run` given to `dispatch.py`, stops the worker until the owner answers.
+When a brief tells a worker how to launch a session or run a tool, write the full command line. Use only flags that the installed tool's `--help` lists. A flag copied from a sibling tool, such as `arc start claude --agent-run` given to `dispatch.py`, stops the worker until the owner answers.
 
 For a waited dispatch, the brief keeps launch and observation separate. Launch in the foreground with `--arc-dispatch --log PATH` and explicit model and effort. Background the printed observation command for your shell with `--wait-launch LAUNCH_ID`. Carry `--read-only` for a review and preserve `ARC_BIN` and `ARC_HOME` across both commands. A pending native identity or observation deadline never authorizes another launch.
 

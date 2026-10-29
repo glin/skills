@@ -298,6 +298,7 @@ Triage decides whether each finding is true and in scope. That judgement needs t
 
 ## Dispatch launchers
 
+- Launchers select `arc start PROVIDER` or `arc run PROVIDER`, with `claude` or `codex` immediately after the command.
 - Both launchers forward to `arc run`. Arc already owns the launch policy, the supervisor and the receipt, and the launchers' own copy of the read-only rules needed a test to stay equal to the shell copy.
 - `dispatch.py` is the default launcher. `dispatch.sh` keeps the same flags, so a fallback drops none.
 - A detached dispatch's log is read once after launch. A launch can die at once on a bad model name, and only its log shows why.
@@ -346,7 +347,7 @@ Triage decides whether each finding is true and in scope. That judgement needs t
 - A Codex launch keeps the standalone fallback for every refusal, including workspace-write with no approvals. The unreachable session was a Claude background session, and nothing shows that a Codex `arc run` session is out of reach the same way. Its refusal line makes no reachability claim.
 - `--attach` keeps the standalone fallback for the same options and for an Arc refusal. The owner types in the terminal window it opens.
 - Both launchers refuse `--attach` with `--wait`. `arc run` refuses attached waited completion, so only the Arc route would have waited, and one flag set would have behaved differently by environment.
-- The Arc route selects waited completion at start when `arc start --help` lists `--completion`. A hosted manual launch refuses `arc dispatch wait`, so an owned caller that needed waited observation had to leave Arc for the standalone route. An older `arc start` would reject the flag, and dispatch would report unknown delivery for a launch that never started.
+- The Arc route selects waited completion at start when `arc start PROVIDER --help` lists `--completion`. Parent help cannot establish provider support. A hosted manual launch refuses `arc dispatch wait`, so an owned caller that needed waited observation had to leave Arc for the standalone route. An older `arc start` would reject the flag, and dispatch would report unknown delivery for a launch that never started.
 - The printed `await:` command uses Bash quoting. On Windows, Python also prints a PowerShell command with its call operator and literal argument quoting. Use the form for the host shell.
 - The observation deadline stays fixed across requests and bounds each of them: the waits, the status reads and the result read. A 240 second observation that allowed Arc 70 seconds of startup and reply past the deadline returned at 310 seconds, after the parent's cache expired. The status reads and the result read had no bound from the deadline either. An outcome that the deadline cuts off stays in Arc, and the resumed observation reads it. An observation without a deadline keeps the startup and reply allowance, so a final response can arrive after Arc ends its interval.
 - `--arc-dispatch` goes in the parent Bash command. Arc reads only that command's output, and the wrapper's filename can change.
@@ -395,4 +396,3 @@ Capture before launch prevents later instruction edits from changing the recorde
 Immutable evidence generations preserve earlier reports while a resumed run adds rounds and corrections.
 Arc's root window and matching parent summary avoid attributing coordinator or child costs to a reviewer.
 Run-scoped refs keep replaced candidates available after automatic worktree and branch cleanup.
-

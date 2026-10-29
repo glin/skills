@@ -370,7 +370,7 @@ def try_arc_start(args, cwd, prompt_path, name):
     # An arc start that does not list --completion rejects it. That Arc starts a manual
     # launch, which arc dispatch wait cannot observe.
     try:
-        start_usage = run_arc(["start", "--help"], 30)
+        start_usage = run_arc(["start", args.runner, "--help"], 30)
         waited = not start_usage.returncode and bool(
             re.search(r"(?<![\w-])--completion(?![\w-])", start_usage.stdout or ""))
     except (OSError, subprocess.TimeoutExpired):
@@ -379,8 +379,7 @@ def try_arc_start(args, cwd, prompt_path, name):
         return refuse("the installed arc start cannot wait for the session")
 
     request_id = f"{host}:{uuid.uuid4().hex}"
-    command = ["start", "--window", host, "--request-id", request_id,
-               "--provider", args.runner, "--prompt-file", prompt_path,
+    command = ["start", args.runner, "--window", host, "--request-id", request_id, "--prompt-file", prompt_path,
                *untagged, "--name", name, "--permissions",
                "never" if args.runner == "codex" else args.permission_mode or "auto"]
     for flag, value in (("--model", args.model), ("--effort", args.effort), ("--service-tier", args.service_tier)):
@@ -459,7 +458,7 @@ def try_arc_start(args, cwd, prompt_path, name):
 
 def run_arguments(args, cwd, prompt_path, name, log):
     """Map dispatch flags to one arc run command line, without the launcher."""
-    command = ["run", "--provider", args.runner, "--cwd", cwd, "--prompt-file", prompt_path, "--name", name]
+    command = ["run", args.runner, "--cwd", cwd, "--prompt-file", prompt_path, "--name", name]
     for flag, value in (("--model", args.model), ("--effort", args.effort), ("--service-tier", args.service_tier)):
         if value:
             command += [flag, value]

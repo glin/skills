@@ -39,15 +39,16 @@ case "$1" in
     fi
     ;;
   start)
-    if [ "${2:-}" = --help ]; then
+    if [ "${2:-}" = --help ]; then exit 0; fi
+    if [ "${3:-}" = --help ]; then
       if [ -z "${DISPATCH_TEST_ARC_NO_COMPLETION:-}" ]; then printf '  --completion manual|wait  Select waited completion.\n'; fi
       exit 0
     fi
-    request=""; provider=""
+    request=""; provider="$2"; shift 2
     while [ $# -gt 0 ]; do
       case "$1" in
         --request-id) request="$2"; shift 2 ;;
-        --provider) provider="$2"; shift 2 ;;
+        --provider) exit 2 ;;
         *) shift ;;
       esac
     done
@@ -55,10 +56,10 @@ case "$1" in
     ;;
   run)
     printf '%s\n' "${CLAUDE_CODE_PROMPT_CACHE_TTL:-unset}" > "$dir/ttl"
-    provider=""; name=""; wait=0; marker=0
+    provider="$2"; name=""; wait=0; marker=0; shift 2
     while [ $# -gt 0 ]; do
       case "$1" in
-        --provider) provider="$2"; shift 2 ;;
+        --provider) exit 2 ;;
         --name) name="$2"; shift 2 ;;
         --completion) if [ "$2" = wait ]; then wait=1; fi; shift 2 ;;
         --arc-dispatch) marker=1; shift ;;
@@ -196,7 +197,7 @@ for launcher in py sh; do
       launch --runner codex --model gpt-6.1-sol --effort high --cwd "$tmp/work" --prompt "$tmp/prompt.md" \
         "${mode_flags[@]}" "${tier_flags[@]}"
       expect_exit 0 "$mode tier $tier"
-      expect_pair --model gpt-6.1-sol; expect_pair --effort high; expect_pair --provider codex
+      expect_pair --model gpt-6.1-sol; expect_pair --effort high; expect_pair run codex
       tier_count=0
       for arg in "${run[@]}"; do if [ "$arg" = --service-tier ]; then tier_count=$((tier_count + 1)); fi; done
       if [ "$tier" = omitted ]; then
@@ -217,7 +218,7 @@ for launcher in py sh; do
     --model gpt-6.1-sol --effort high --cwd "$tmp/work" --prompt "$tmp/prompt.md"
   expect_exit 1 "an unsupported tier"
   expect_pair --service-tier ultrafast
-  [ "${verbs[*]}" = "run --provider" ] || fail "an unsupported tier retried"
+  [ "${verbs[*]}" = "run codex" ] || fail "an unsupported tier retried"
   has_line err "Unknown option: --service-tier" || fail "the tier refusal is missing"
   reject_out "ARC_DISPATCH_SESSION="
 
@@ -226,7 +227,7 @@ for launcher in py sh; do
     --read-tool mcp__example__get_item --add-dir "$tmp/extra" --cwd "$tmp/work" \
     --prompt "$tmp/prompt.md" --log "$tmp/review.log" --arc-dispatch
   expect_exit 0 "read-only Claude"
-  expect_pair --provider claude; expect_pair --model sonnet; expect_pair --effort high
+  expect_pair run claude; expect_pair --model sonnet; expect_pair --effort high
   expect_pair --name review-1; expect_pair --read-tool mcp__example__get_item
   expect_pair --add-dir "$tmp/extra"; expect_pair --cwd "$tmp/work"
   expect_pair --prompt-file "$tmp/prompt.md"; expect_pair --log "$tmp/review.log"
@@ -275,7 +276,7 @@ for launcher in py sh; do
   launch --runner codex --full-access --model gpt-6.1-sol --effort xhigh --name fix-1 \
     --cwd "$tmp/work" --prompt "$tmp/prompt.md"
   expect_exit 0 "Codex"
-  expect_pair --provider codex; expect_pair --permissions danger-full-access
+  expect_pair run codex; expect_pair --permissions danger-full-access
   expect_pair --log "$tmp/prompt.fix-1.log"
   expect_flag --arc-dispatch; reject_flag --read-only
   expect_out "result: $tmp/prompt.fix-1.last.md"
@@ -285,7 +286,7 @@ for launcher in py sh; do
   export DISPATCH_TEST_PENDING=1
   launch --runner codex --read-only --model gpt-6.1-sol --effort high --cwd "$tmp/work" --prompt "$tmp/prompt.md"
   expect_exit 0 "a pending foreground launch"
-  [ "${verbs[*]}" = "run --provider" ] || fail "foreground launch started observation"
+  [ "${verbs[*]}" = "run codex" ] || fail "foreground launch started observation"
   expect_out "--wait-launch launch-1 --read-only"
   reject_out "ARC_DISPATCH_SESSION="
   unset DISPATCH_TEST_PENDING
@@ -332,7 +333,7 @@ for launcher in py sh; do
     --cwd "$tmp/work" --prompt "$tmp/prompt.md" --log "$tmp/wait.log"
   expect_exit 0 "a successful wait"
   expect_pair --completion wait; expect_pair --log "$tmp/wait.log"
-  [ "${verbs[*]}" = "run --provider dispatch wait dispatch wait dispatch wait dispatch status dispatch result" ] \
+  [ "${verbs[*]}" = "run codex dispatch wait dispatch wait dispatch wait dispatch status dispatch result" ] \
     || fail "wait called arc as: ${verbs[*]}"
   expect_out "--- result"; expect_out "worker report"; expect_out "outcome: succeeded"; expect_out "worker exit: 0"
   expect_marker_last
@@ -367,7 +368,7 @@ for launcher in py sh; do
   # A wait past its bound stops with the marker last and starts no further wait.
   export DISPATCH_TEST_ARC_DEADLINES=5 DISPATCH_WAIT_LIMIT_SECONDS=0
   launch --runner codex --wait --arc-dispatch --model gpt-6.1-sol --effort high --cwd "$tmp/work" --prompt "$tmp/prompt.md"
-  [ "${verbs[*]}" = "run --provider" ] || fail "a wait past its bound called arc as: ${verbs[*]}"
+  [ "${verbs[*]}" = "run codex" ] || fail "a wait past its bound called arc as: ${verbs[*]}"
   if [ "$launcher" = py ]; then
     expect_exit 75 "a wait at its deadline"
     expect_out "outcome: deadline"; expect_out "--wait-launch launch-1"
@@ -408,7 +409,7 @@ for launcher in py sh; do
     expect_exit 0 "owned Codex with Python $python"
     has_line err "refused before acceptance" || fail "owned Codex reported no fallback"
     if has_line err "cannot send"; then fail "the Codex fallback claims the owner cannot send to it"; fi
-    [ "${verbs[*]}" = "run --provider" ] || fail "owned Codex called arc as: ${verbs[*]}"
+    [ "${verbs[*]}" = "run codex" ] || fail "owned Codex called arc as: ${verbs[*]}"
     expect_flag --agent-run=false
     # The no-Python fallback must keep the selection and its local refusals.
     launch --runner codex --owned --full-access --service-tier fast --model gpt-6.1-sol --effort high \
@@ -444,7 +445,7 @@ for launcher in py sh; do
   launch --runner claude --add-dir "$tmp/extra" --log "$tmp/plain.log" --model sonnet --effort high \
     --cwd "$tmp/work" --prompt "$tmp/prompt.md"
   expect_exit 0 "unowned writable Claude with standalone options"
-  [ "${verbs[*]}" = "run --provider" ] || fail "an unowned launch called arc as: ${verbs[*]}"
+  [ "${verbs[*]}" = "run claude" ] || fail "an unowned launch called arc as: ${verbs[*]}"
   expect_pair --add-dir "$tmp/extra"; expect_pair --log "$tmp/plain.log"; expect_flag --agent-run
   if has_line err "refused"; then fail "an unowned launch printed a refusal"; fi
 
@@ -458,7 +459,7 @@ for launcher in py sh; do
   export DISPATCH_TEST_ARC_WINDOW="$tmp/work" DISPATCH_TEST_ARC_DEADLINES=1
   launch --runner claude --owned --wait --model sonnet --effort high --cwd "$tmp/work" --prompt "$tmp/prompt.md"
   expect_exit 0 "a waited Arc session"
-  [ "${verbs[*]}" = "windows --json --help  start --help start --window dispatch wait dispatch wait dispatch status dispatch result" ] \
+  [ "${verbs[*]}" = "windows --json --help  start claude start claude dispatch wait dispatch wait dispatch status dispatch result" ] \
     || fail "a waited Arc session called arc as: ${verbs[*]}"
   expect_pair --completion wait; reject_flag --add-dir; reject_flag --log
   expect_out "mode: Arc session"; expect_out "--wait-launch launch-1"; expect_out "worker report"
@@ -549,7 +550,7 @@ export ARC_BIN=arc.cmd PATH="$tmp_posix/pkg/bin:$PATH"
 launch --runner codex --read-only --model gpt-6.1-sol --effort high --cwd "$tmp/work" --prompt "$tmp/prompt.md"
 export ARC_BIN="$DISPATCH_TEST_STUB" PATH="$saved_path"
 expect_exit 0 "a PATH-based arc.cmd"
-expect_pair --provider codex
+expect_pair run codex
 
 # A bare ARC_BIN=arc.cmd that PATH cannot find names the missing CLI.
 # PATH holds only system tools, so an installed Arc never runs.

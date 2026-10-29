@@ -224,7 +224,7 @@ json_field() {
 
 
 if [ -z "$wait_launch" ]; then
-run_args=(run --provider "$runner" --cwd "$cwd" --prompt-file "$prompt" --name "$name")
+run_args=(run "$runner" --cwd "$cwd" --prompt-file "$prompt" --name "$name")
 if [ -n "$model" ]; then run_args+=(--model "$model"); fi
 if [ -n "$effort" ]; then run_args+=(--effort "$effort"); fi
 if [ "$service_tier_given" = 1 ]; then run_args+=(--service-tier "$service_tier"); fi
