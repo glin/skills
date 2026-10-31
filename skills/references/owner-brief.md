@@ -80,3 +80,8 @@ When a brief asks for an acceptance rule that is frozen before candidate results
 - Retry a launch whose instrument failed, as for a machine failure. It never counts against either arm.
 
 When the measurement will run for more than an hour, the coordinator launches a read-only reviewer to check the protocol against this list. The freeze commit waits for that check.
+
+## Owner questions
+
+A question a worker returns for the owner states the choice as the owner will see it in the product: what changes on screen or in a number, the risk or side effect, and the recommended answer in one word. It names no mechanism and no internal name. A choice where one option plainly loses is not a question. The worker applies the owner's recorded rules, makes the choice, and records it as a decision with its reason. Every brief that can produce an owner question carries this section by reference.
+
