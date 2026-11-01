@@ -1,8 +1,8 @@
 # Dispatch route for a consult member
 
-Follow the fresh CLI route in [model-providers.md](../../references/model-providers.md). Select the matching Claude or Codex runner, and record the actual model and provider. Consultation members are workflow workers even when the author names their models. Apply the ownership rule in [dispatch's The words section](../../dispatch/SKILL.md#the-words). Keep the consult's prompt and result contract.
+Follow the fresh CLI route in [model-providers.md](../../references/model-providers.md). Select the matching Claude or Codex runner, and record the actual model and provider. Consultation members are workflow workers even when the author names their models. Keep the consult's prompt and result contract.
 
-Launch in the foreground with `--read-only --arc-dispatch --log PATH` and an explicit model and effort. A deep run outlives a foreground shell timeout. For waited completion, run the printed observation command with `--wait-launch LAUNCH_ID --read-only` as a separate background host command. Keep that launch ID through pending native identity and observation deadlines. Never add a trailing `&` inside a host command that already runs in the background, because it detaches the waiter from its completion notice.
+Launch in the foreground with `--read-only --arc-dispatch --log PATH` and an explicit model and effort. A deep run outlives a foreground shell timeout. For waited completion, run the printed observation command for your shell with `--wait-launch LAUNCH_ID --read-only` as a separate background host command. Keep that launch ID through pending native identity and observation deadlines. Never add a trailing `&` inside a host command that already runs in the background, because it detaches the waiter from its completion notice.
 
 ## Codex CLI launches
 

@@ -36,7 +36,7 @@ Read [../references/model-providers.md](../references/model-providers.md) before
 
 Take the model shorthands, and the way to pass a model to the subagent tool, from [../references/models.md](../references/models.md). Never assume a version. `review` shares that file. Run one subagent per requested model, in parallel. With no models named, use the blank-argument default from that table.
 
-When native tools cannot reach the requested model, read [references/dispatch-route.md](references/dispatch-route.md) before launching that member.
+When native tools cannot reach the requested model, read [references/dispatch-route.md](references/dispatch-route.md) before launching that member. Apply the ownership rule in [dispatch's The words section](../dispatch/SKILL.md#the-words) to that member.
 
 ### 3. Construct the Consult Prompt
 
@@ -60,7 +60,7 @@ Deduplicate candidate options before dispatching. Collapse two functionally equi
 
 ### 4. Launch Consult Subagents
 
-Start one subagent per requested model, each with a distinct description such as "Consult (`opus`)". Pass the model as step 2 describes, and omit it for the current model. Use a read-only research agent when the harness has one. Launch them all in one tool-call block so they run in parallel. Never ask the author to relay anything. Wait for every subagent before synthesizing.
+Start one subagent per requested model, each with a distinct description such as "Consult (`opus`)". Pass the model as step 2 describes, and omit it for the current model. When the consult is purely read-only research, use a read-only research agent if the harness has one. Otherwise use the default agent. Launch them all in one tool-call block so they run in parallel. Never ask the author to relay anything. Wait for every subagent before synthesizing.
 
 ### 5. Synthesize Results
 
