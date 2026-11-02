@@ -6,7 +6,8 @@
 
 A named worktree is removed when it is unlocked, has no merge, rebase, cherry-pick or revert
 in progress, and holds no uncommitted or untracked file. --force removes it with such files.
-A HEAD that no branch carries first gets the branch archive/<worktree folder name>.
+A HEAD that no branch carries first gets the branch archive/<worktree folder name>, or
+archive/<worktree folder name>-2, -3 and so on when that name holds another commit.
 With --all, a worktree also needs a HEAD that the target branch contains and no Git
 activity within --idle-hours.
 
@@ -427,8 +428,13 @@ def last_activity(git_dir: str) -> float:
     return max(times, default=0.0)
 
 
-def archive_name(entry: dict) -> str:
-    return "archive/" + os.path.basename(os.path.normpath(entry["path"]))
+def archive_name(repository: str, entry: dict) -> str:
+    base = "archive/" + os.path.basename(os.path.normpath(entry["path"]))
+    name, number = base, 1
+    while git(repository, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}", check=False).returncode == 0:
+        number += 1
+        name = f"{base}-{number}"
+    return name
 
 
 def nested_worktree(repository: str, path: str) -> str | None:
@@ -466,12 +472,9 @@ def keep_reason(repository: str, arguments: argparse.Namespace, entry: dict) -> 
         if git(repository, "merge-base", "--is-ancestor", head, arguments.target, check=False).returncode:
             return f"{arguments.target} does not contain its HEAD"
     elif not carried(repository, head):
-        name = archive_name(entry)
+        name = archive_name(repository, entry)
         if git(repository, "check-ref-format", "--branch", name, check=False).returncode:
             return f"its HEAD is on no branch, and {name} is not a valid branch name"
-        existing = git(repository, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}", check=False)
-        if existing.returncode == 0:
-            return f"its HEAD is on no branch, and {name} already names another commit"
     if not arguments.force and unsaved_paths(path, git_dir):
         return "it holds uncommitted or untracked files"
     return None
@@ -489,7 +492,7 @@ def remove(repository: str, arguments: argparse.Namespace, entry: dict, record: 
     check_root(path)
     walk(path)
     if not carried(repository, entry["head"]):
-        name = archive_name(entry)
+        name = archive_name(repository, entry)
         git(repository, "branch", name, entry["head"])
         record["archived_as"] = name
     git_dir = git(path, "rev-parse", "--absolute-git-dir").stdout.strip()
@@ -574,7 +577,7 @@ def run(argv: list[str] | None = None) -> tuple[int, dict]:
                 missing = external_targets(entry["path"], links)[1]
                 record.update(action="would remove", links=links, missing_link_targets=missing)
                 if not carried(arguments.repository, entry["head"]):
-                    record["would_archive_as"] = archive_name(entry)
+                    record["would_archive_as"] = archive_name(arguments.repository, entry)
             except (OSError, RuntimeError) as error:
                 record.update(action="kept", reason=str(error))
         else:

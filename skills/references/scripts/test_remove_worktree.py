@@ -85,7 +85,7 @@ class RemoveWorktreeTests(unittest.TestCase):
         self.repository = os.path.join(self.root, "repository")
         os.mkdir(self.repository)
         git(self.repository, "init", "-q", "-b", "main")
-        write(os.path.join(self.repository, ".gitignore"), "deps/\nnode_modules/\nscratch/\n")
+        write(os.path.join(self.repository, ".gitignore"), "deps\nnode_modules\nscratch/\n")
         git(self.repository, "add", ".gitignore")
         git(self.repository, "commit", "-q", "-m", "base")
         self.shared = os.path.join(self.root, "shared")
@@ -164,6 +164,21 @@ class RemoveWorktreeTests(unittest.TestCase):
         self.assertEqual(code, 0, report)
         self.assertEqual(report["worktrees"][0]["archived_as"], "archive/run-one")
         self.assertEqual(git(self.repository, "rev-parse", "archive/run-one"), head)
+        self.assertFalse(os.path.lexists(self.tree))
+
+    def test_archives_under_a_free_name_when_the_archive_name_is_taken(self) -> None:
+        older = git(self.repository, "rev-parse", "HEAD")
+        git(self.repository, "branch", "archive/run-one", older)
+        self.add_tree("--detach")
+        write(os.path.join(self.tree, "work.txt"), "only here")
+        git(self.tree, "add", "work.txt")
+        git(self.tree, "commit", "-q", "-m", "detached work")
+        head = git(self.tree, "rev-parse", "HEAD")
+        code, report = self.run_script(self.tree)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["worktrees"][0]["archived_as"], "archive/run-one-2")
+        self.assertEqual(git(self.repository, "rev-parse", "archive/run-one-2"), head)
+        self.assertEqual(git(self.repository, "rev-parse", "archive/run-one"), older)
         self.assertFalse(os.path.lexists(self.tree))
 
     def test_dry_run_changes_nothing(self) -> None:
