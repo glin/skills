@@ -63,7 +63,7 @@ One hop matters because Claude previews rather than fully reads files reached th
 
 | Rule | Detection | Level |
 |---|---|---|
-| Same block of text in two skills | 25+ identical words | warn |
+| Same block of text in two skills' SKILL.md files | 25+ identical words | warn |
 | Currency depends on someone remembering | "keep them identical", "source of truth for the", "bump quarterly", "last reviewed" | warn |
 | Words capitalised for emphasis | capitalised word that also appears lower case in the same file | warn |
 | Relative paths use forward slashes | backslash in a non-absolute, non-variable path | warn |
