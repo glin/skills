@@ -146,6 +146,72 @@ function normalise(s) {
   return s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 }
 
+// Checks on what a document says. They run on SKILL.md and on every Markdown
+// file it names, and `where` prefixes the detail with the file a finding is in.
+function contentChecks(t, body, where) {
+  const prose = stripCode(body);
+  // Wording checks judge claims a document makes in its own voice, so they read
+  // past whatever it is only quoting. Path and link checks still read quotes.
+  const unquoted = stripQuoted(prose);
+  const shouted = shoutedWords(unquoted);
+  if (shouted.length) {
+    const counted = [...new Set(shouted)].map((w) => `${w}(${shouted.filter((x) => x === w).length})`);
+    report("warn", t, "shouting", `${where}${shouted.length} words capitalised for emphasis: ${counted.join(" ")}`);
+  }
+  for (const m of body.matchAll(/`([^`\n]*\\[^`\n]*)`/g)) {
+    const span = m[1];
+    // Only skill-relative paths need forward slashes. An absolute Windows path
+    // belongs to machine-path, a shell variable is not a path yet, and a regex
+    // is not a path at all.
+    if (/^[A-Za-z]:\\|\$env:|%[A-Z_]+%/.test(span)) continue;
+    if (/\\[dwsbnrt.\-+*?()[\]{}|^$]/.test(span)) continue;
+    if (/[A-Za-z0-9_.-]\\[A-Za-z0-9_.-]/.test(span))
+      report("warn", t, "windows-path", `${where}relative path uses backslashes: \`${span}\``);
+  }
+  // A path that names one machine, one user or one install location fails on
+  // every other machine. A placeholder for the skill's own location leaves the
+  // reader to search the filesystem for it. The harness reports that location
+  // when it loads the skill, so a skill names its own files from there. A `..`
+  // from there follows a linked skill into its own repository.
+  const machinePaths = [
+    [/(?<![A-Za-z])[A-Za-z]:[\\/](?![^\s`'">|*?]*<)(?!(?:Windows|Program Files(?: \(x86\))?|ProgramData)(?:[\\/]|$))[^\s`'"<>|*?]+/gi, "an absolute drive path outside the system directories"],
+    [/(?<![\w.$}:])\/(?:Users|home)\/(?![<$])[^\s`'"\/]+/g, "a named user's home directory"],
+    [/(?<![\w$])(?:~|\$HOME|\$\{HOME\})\/(?![.<$])[A-Za-z][^\s`'"]*/g, "a folder inside a home directory"],
+    [/(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE)[\\/]\.(?:claude|codex|agents)[\\/]skills[\\/][\w-]+/g, "an install location for a skill"],
+    [/<(?:this (?:dir|directory)|this skill'?s (?:dir|directory)|skill[ _-]?dir(?:ectory)?|directory (?:containing|holding|of) this SKILL\.md)>/gi, "a placeholder for the skill's own location"],
+    [/\$\{?SKILL_DIR\}?[\\/]\.\.(?=[\\/`"'\s]|$)/g, "a parent of the skill directory, which a linked skill resolves inside its own repository"],
+  ];
+  for (const [pattern, what] of machinePaths) {
+    for (const m of body.matchAll(pattern)) report("error", t, "machine-path", `${where}${what}: \`${m[0]}\``);
+  }
+  for (const m of unquoted.matchAll(/\b(keep them identical|source of truth for the|bump .{0,20}quarterly|last reviewed)\b/gi)) {
+    report("warn", t, "hand-maintained-sync", `${where}"${m[0]}" makes currency depend on someone remembering`);
+  }
+  const dated = [...unquoted.matchAll(/\b(as of|currently|recently|new in|since version|20\d\d-\d\d-\d\d|confirmed 20\d\d)\b/gi)];
+  if (dated.length) report("info", t, "time-sensitive", `${where}${dated.length} time-sensitive phrases: ${[...new Set(dated.map((x) => x[0]))].join(", ")}`);
+  checkSuperseded(t, unquoted, where);
+}
+
+// Markdown files that a SKILL.md body names, by a link or by a path in a code
+// span. A sibling skill's SKILL.md is audited as a skill in its own right.
+const auditedShared = new Set();
+function namedMarkdown(dir, body) {
+  const rels = new Set(localLinks(body));
+  for (const m of body.matchAll(/`(?:\$\{?SKILL_DIR\}?\/|\.\/)?([\w.\/-]+\.md)`/g)) rels.add(m[1]);
+  const out = [];
+  const seen = new Set();
+  for (const rel of rels) {
+    const target = path.resolve(dir, rel);
+    if (!rel.endsWith(".md") || path.basename(target) === "SKILL.md") continue;
+    if (!fs.existsSync(target) || !fs.statSync(target).isFile()) continue;
+    const real = fs.realpathSync(target);
+    if (seen.has(real)) continue;
+    seen.add(real);
+    out.push({ rel, real });
+  }
+  return out;
+}
+
 function auditSkill(dir) {
   const name = path.basename(path.resolve(dir));
   let skillPath = path.join(dir, "SKILL.md");
@@ -205,54 +271,28 @@ function auditSkill(dir) {
   const bodyWords = words(stripCode(body));
   if (bodyWords > MAX_BODY_WORDS) report("warn", t, "body-wordy", `${bodyWords} words > ${MAX_BODY_WORDS}`);
 
-  // anti-patterns in the body
-  const prose = stripCode(body);
-  // Wording checks judge claims a document makes in its own voice, so they read
-  // past whatever it is only quoting. Path and link checks still read quotes.
-  const unquoted = stripQuoted(prose);
-  const shouted = shoutedWords(unquoted);
-  if (shouted.length) {
-    const counted = [...new Set(shouted)].map((w) => `${w}(${shouted.filter((x) => x === w).length})`);
-    report("warn", t, "shouting", `${shouted.length} words capitalised for emphasis: ${counted.join(" ")}`);
-  }
-  for (const m of body.matchAll(/`([^`\n]*\\[^`\n]*)`/g)) {
-    const span = m[1];
-    // Only skill-relative paths need forward slashes. An absolute Windows path
-    // belongs to machine-path, a shell variable is not a path yet, and a regex
-    // is not a path at all.
-    if (/^[A-Za-z]:\\|\$env:|%[A-Z_]+%/.test(span)) continue;
-    if (/\\[dwsbnrt.\-+*?()[\]{}|^$]/.test(span)) continue;
-    if (/[A-Za-z0-9_.-]\\[A-Za-z0-9_.-]/.test(span))
-      report("warn", t, "windows-path", `relative path uses backslashes: \`${span}\``);
-  }
-  // A path that names one machine, one user or one install location fails on
-  // every other machine. A placeholder for the skill's own location leaves the
-  // reader to search the filesystem for it. The harness reports that location
-  // when it loads the skill, so a skill names its own files from there. A `..`
-  // from there follows a linked skill into its own repository.
-  const machinePaths = [
-    [/(?<![A-Za-z])[A-Za-z]:[\\/](?![^\s`'">|*?]*<)(?!(?:Windows|Program Files(?: \(x86\))?|ProgramData)(?:[\\/]|$))[^\s`'"<>|*?]+/gi, "an absolute drive path outside the system directories"],
-    [/(?<![\w.$}:])\/(?:Users|home)\/(?![<$])[^\s`'"\/]+/g, "a named user's home directory"],
-    [/(?<![\w$])(?:~|\$HOME|\$\{HOME\})\/(?![.<$])[A-Za-z][^\s`'"]*/g, "a folder inside a home directory"],
-    [/(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE)[\\/]\.(?:claude|codex|agents)[\\/]skills[\\/][\w-]+/g, "an install location for a skill"],
-    [/<(?:this (?:dir|directory)|this skill'?s (?:dir|directory)|skill[ _-]?dir(?:ectory)?|directory (?:containing|holding|of) this SKILL\.md)>/gi, "a placeholder for the skill's own location"],
-    [/\$\{?SKILL_DIR\}?[\\/]\.\.(?=[\\/`"'\s]|$)/g, "a parent of the skill directory, which a linked skill resolves inside its own repository"],
-  ];
-  for (const [pattern, what] of machinePaths) {
-    for (const m of body.matchAll(pattern)) report("error", t, "machine-path", `${what}: \`${m[0]}\``);
-  }
-  for (const m of unquoted.matchAll(/\b(keep them identical|source of truth for the|bump .{0,20}quarterly|last reviewed)\b/gi)) {
-    report("warn", t, "hand-maintained-sync", `"${m[0]}" makes currency depend on someone remembering`);
-  }
-  const dated = [...unquoted.matchAll(/\b(as of|currently|recently|new in|since version|20\d\d-\d\d-\d\d|confirmed 20\d\d)\b/gi)];
-  if (dated.length) report("info", t, "time-sensitive", `${dated.length} time-sensitive phrases: ${[...new Set(dated.map((x) => x[0]))].join(", ")}`);
-  checkSuperseded(t, unquoted);
+  contentChecks(t, body, "");
 
   // A README beside SKILL.md is a second entry point, and a reader has no order
   // between them. A README that SKILL.md names is an ordinary reference file one
   // hop away, so the rule only fires on the unnamed kind.
   if (fs.existsSync(path.join(dir, "README.md")) && !body.includes("README.md"))
     report("warn", t, "readme-in-skill", "README.md inside the skill folder that SKILL.md never names");
+
+  // An agent reads a file that SKILL.md sends it to as instructions, so the file
+  // gets the same content checks. A file inside the skill reports under the
+  // skill. A shared file outside it reports once, under its own target.
+  for (const { rel, real } of namedMarkdown(dir, body)) {
+    const { body: subBody } = splitFrontmatter(fs.readFileSync(real, "utf8"));
+    if (real.startsWith(dir + path.sep)) {
+      contentChecks(t, subBody, `${rel}: `);
+    } else if (!auditedShared.has(real)) {
+      auditedShared.add(real);
+      const rt = `ref:${path.relative(path.dirname(dir), real).replace(/\\/g, "/")}`;
+      contentChecks(rt, subBody, "");
+      report("stat", rt, "size", `${subBody.split(/\r?\n/).length} lines, named by skill:${name}`);
+    }
+  }
 
   // progressive disclosure and reference depth
   const referenced = localLinks(body);
@@ -516,9 +556,9 @@ function checkStaleReferences(t, text, root, selfPath) {
 
 // A sentence about a state that is gone, such as an old name or what a tool used
 // to do, costs every reader and changes nothing they do. Git history keeps it.
-function checkSuperseded(t, prose) {
+function checkSuperseded(t, prose, where = "") {
   const hits = [...prose.matchAll(SUPERSEDED)];
-  if (hits.length) report("warn", t, "superseded-state", `${hits.length} references to an earlier state: ${[...new Set(hits.map((x) => x[0].toLowerCase()))].join(", ")}`);
+  if (hits.length) report("warn", t, "superseded-state", `${where}${hits.length} references to an earlier state: ${[...new Set(hits.map((x) => x[0].toLowerCase()))].join(", ")}`);
 }
 
 function auditClaudeMd(file, root) {

@@ -35,6 +35,9 @@ const PAIRS = [
   ["machine-path", "skill:installed-skill-path", "skill:skill-relative-path", "the script is named from $SKILL_DIR"],
   ["machine-path", "skill:placeholder-path", "skill:skill-relative-path", "the script is named from $SKILL_DIR"],
   ["machine-path", "skill:sibling-parent-path", "skill:skill-relative-path", "the script is named from $SKILL_DIR"],
+  ["machine-path", "skill:linked-machine-path", "skill:linked-relative-path", "the linked file names the script from $SKILL_DIR"],
+  ["machine-path", "skill:named-machine-path", "skill:named-relative-path", "the file in the code span names the script from $SKILL_DIR"],
+  ["machine-path", "ref:shared-bad.md", "ref:shared-good.md", "the shared file names the script from $SKILL_DIR"],
   ["readme-in-skill", "skill:readme-unnamed", "skill:readme-named", "SKILL.md names the README"],
   ["superseded-state", "skill:superseded-asserted", "skill:superseded-quoted", "the old name is quoted"],
   ["superseded-state", "skill:used-to-asserted", "skill:used-to-passive", "used to is a passive, not an earlier state"],
@@ -80,6 +83,12 @@ const claudeFiles = fs
 // each fixture is stored as fixture.md and staged as SKILL.md only for this run.
 const staged = fs.mkdtempSync(path.join(os.tmpdir(), "audit-fixtures-"));
 for (const name of fs.readdirSync(skillFixtures)) {
+  // A file beside the fixtures is a shared reference that a fixture links to
+  // from outside its own folder.
+  if (fs.statSync(path.join(skillFixtures, name)).isFile()) {
+    fs.copyFileSync(path.join(skillFixtures, name), path.join(staged, name));
+    continue;
+  }
   const source = path.join(skillFixtures, name, "fixture.md");
   if (!fs.existsSync(source)) continue;
   fs.mkdirSync(path.join(staged, name));

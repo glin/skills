@@ -39,6 +39,8 @@ node "$SKILL_DIR/scripts/audit.mjs" both \
 
 **Point `--skills` at the source repo, not `~/.claude/skills`.** That directory also holds plugin-marketplace skills, which differ per machine and belong to nobody working here. A count taken from it cannot be compared against another machine's or acted on, and two people auditing the same skills will report different totals and both be right. Quote plugin-skill findings separately, and say that is what they are.
 
+The content checks run on each SKILL.md and on every Markdown file it names, by a link or by a path in a code span. An agent reads those files as instructions too. A finding in a file inside the skill reports under the skill, with the file name first. A shared file outside the skill reports once, under a `ref:` target.
+
 Two checks read the repository, and they run on CLAUDE.md files only: whether the files, directories, and symbols the instructions name still exist, and whether a rule restates a guard the repo already executes. `--root` names that repository. Without it, each CLAUDE.md file's own folder stands in, so pass `--root` for a file whose references point elsewhere in the repo. Junctions and symlinks are followed, so a doc inside a linked-in package still counts as present. A `--root` with no path is an error.
 
 A skill path can be one skill directory or a directory of skills. A directory with its own `SKILL.md` counts as one skill. The summary prints how many skills and CLAUDE.md files it read. A path that does not exist, or a named category that finds nothing to read, is an error. In `both` mode you can leave out one of `--skills` and `--claude`, but not both.
