@@ -38,6 +38,7 @@ const PAIRS = [
   ["machine-path", "skill:linked-machine-path", "skill:linked-relative-path", "the linked file names the script from $SKILL_DIR"],
   ["machine-path", "skill:named-machine-path", "skill:named-relative-path", "the file in the code span names the script from $SKILL_DIR"],
   ["machine-path", "ref:shared-bad.md", "ref:shared-good.md", "the shared file names the script from $SKILL_DIR"],
+  ["machine-path", "skill:deep-machine-path", "skill:deep-relative-path", "the second-hop file names the script from $SKILL_DIR"],
   ["readme-in-skill", "skill:readme-unnamed", "skill:readme-named", "SKILL.md names the README"],
   ["superseded-state", "skill:superseded-asserted", "skill:superseded-quoted", "the old name is quoted"],
   ["superseded-state", "skill:used-to-asserted", "skill:used-to-passive", "used to is a passive, not an earlier state"],
@@ -102,6 +103,8 @@ for (const name of fs.readdirSync(skillFixtures)) {
 // audit.mjs exits 1 when a fixture trips an error-level rule. That exit is a
 // result to read here, not a crash.
 let out;
+// The same linking skill audited on its own, without the sibling it links to.
+let alone;
 try {
   out = execFileSync(
     process.execPath,
@@ -112,6 +115,7 @@ try {
   if (!error.status || typeof error.stdout !== "string") throw error;
   out = error.stdout;
 } finally {
+  alone = spawnSync(process.execPath, [path.join(here, "audit.mjs"), "skills", path.join(staged, "sibling-skill-link")], { encoding: "utf8" }).stdout;
   fs.rmSync(staged, { recursive: true, force: true });
 }
 
@@ -145,6 +149,15 @@ const seen = new Set([...found].map((k) => k.split(" ")[0]));
 for (const [, red, green] of PAIRS) {
   for (const target of [red, green]) check(seen.has(target), target + " was audited");
 }
+
+// A file that two skills reach gets its checks once, under one target. The set
+// above hides repeats, so count the raw lines.
+const lines = (re, text = out) => text.split(/\r?\n/).filter((l) => re.test(l)).length;
+check(lines(/^ref:shared-bad\.md\s+machine-path\s/) === 1, "machine-path: a shared file that two skills link reports once");
+check(lines(/^skill:linked-machine-path\s+machine-path\s/) === 1, "machine-path: a file another skill links reports once, under its owner");
+check(lines(/^ref:linked-machine-path\//) === 0, "machine-path: a file inside a skill in the run gets no ref: target");
+check(lines(/^ref:installed-skill-path\//) === 0, "machine-path: a sibling SKILL.md in the run is left to its own audit");
+check(lines(/^ref:installed-skill-path\/SKILL\.md\s+machine-path\s/, alone) === 1, "machine-path: a sibling SKILL.md outside the run gets its checks");
 
 // Exercise CLI selection with one valid skill and one valid instruction file.
 // Each case asserts the exit status and the number of files actually audited.
@@ -199,6 +212,28 @@ try {
       if (docs) check(/claude\.md:.*CLAUDE\.md\s+size\s/.test(result.stdout), name + ": read the instruction file");
     }
   }
+  // A file outside the skills folder is checked when SKILL.md names it, but the
+  // files it names are records, not instructions, so they are never followed.
+  const outside = path.join(selection, "outside");
+  const boundary = path.join(parent, "boundary");
+  fs.mkdirSync(outside);
+  fs.mkdirSync(boundary);
+  const badPath = "Run `~/.claude/skills/demo/scripts/check.sh` first.\n";
+  fs.writeFileSync(path.join(outside, "direct.md"), "# Direct\n\n" + badPath + "\nSee [the record](record.md).\n");
+  fs.writeFileSync(path.join(outside, "record.md"), "# Record\n\n" + badPath);
+  fs.writeFileSync(path.join(outside, "via-topic.md"), "# Via topic\n\n" + badPath);
+  fs.writeFileSync(path.join(boundary, "topic.md"), "# Topic\n\nSee [the record](../../outside/via-topic.md).\n");
+  fs.writeFileSync(
+    path.join(boundary, "SKILL.md"),
+    "---\nname: boundary\ndescription: Fixture for the skills-folder boundary. Use when the audit test harness runs, never in real work.\n---\n\n" +
+      "Read [the direct notes](../../outside/direct.md) and [the topic](topic.md).\n"
+  );
+  const edge = spawnSync(process.execPath, [path.join(here, "audit.mjs"), "skills", boundary], { encoding: "utf8" }).stdout;
+  check(/^ref:\.\.\/outside\/direct\.md\s+machine-path\s/m.test(edge), "boundary: a file outside the skills folder that SKILL.md names is checked");
+  check(!/^ref:\S*record\.md/m.test(edge), "boundary: a file that an outside file names is not followed");
+  check(!/^ref:\S*via-topic\.md/m.test(edge), "boundary: a topic's link out of the skills folder is not followed");
+  fs.rmSync(boundary, { recursive: true });
+
   // The skill name comes from the resolved directory, so "." inside a skill still matches its name.
   const inside = spawnSync(process.execPath, [path.join(here, "audit.mjs"), "skills", "."], { encoding: "utf8", cwd: direct });
   check(inside.status === 0 && !/name-mismatch/.test(inside.stdout), "current skill directory: exit 0 with no name mismatch");

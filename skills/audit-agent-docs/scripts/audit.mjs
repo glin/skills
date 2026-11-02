@@ -192,24 +192,35 @@ function contentChecks(t, body, where) {
   checkSuperseded(t, unquoted, where);
 }
 
-// Markdown files that a SKILL.md body names, by a link or by a path in a code
-// span. A sibling skill's SKILL.md is audited as a skill in its own right.
-const auditedShared = new Set();
-function namedMarkdown(dir, body) {
-  const rels = new Set(localLinks(body));
-  for (const m of body.matchAll(/`(?:\$\{?SKILL_DIR\}?\/|\.\/)?([\w.\/-]+\.md)`/g)) rels.add(m[1]);
+// The skills in this run: each real directory, mapped to the path the run named.
+const auditSet = new Map();
+// Each named file gets its content checks once per run, whichever skill reaches it.
+const checkedFiles = new Set();
+let sharedCount = 0;
+
+// Real paths of the Markdown files a document names, by a link or by a path in
+// a code span. A link resolves from the document's folder, as Markdown does. A
+// code-span path resolves from there or from the skill's folder.
+function namedMarkdown(docDir, body, skillDir) {
+  const tries = localLinks(body).map((rel) => [path.resolve(docDir, rel)]);
+  for (const m of body.matchAll(/`(\$\{?SKILL_DIR\}?\/|\.\/)?([\w.\/-]+\.md)`/g)) {
+    const rel = m[2];
+    tries.push(m[1] && m[1] !== "./" ? [path.resolve(skillDir, rel)] : [path.resolve(docDir, rel), path.resolve(skillDir, rel)]);
+  }
   const out = [];
-  const seen = new Set();
-  for (const rel of rels) {
-    const target = path.resolve(dir, rel);
-    if (!rel.endsWith(".md") || path.basename(target) === "SKILL.md") continue;
-    if (!fs.existsSync(target) || !fs.statSync(target).isFile()) continue;
-    const real = fs.realpathSync(target);
-    if (seen.has(real)) continue;
-    seen.add(real);
-    out.push({ rel, real });
+  for (const options of tries) {
+    const target = options.find((p) => p.endsWith(".md") && fs.existsSync(p) && fs.statSync(p).isFile());
+    if (target) out.push(fs.realpathSync(target));
   }
   return out;
+}
+
+// The nearest folder above a file that holds a SKILL.md, or null.
+function ownerSkill(file) {
+  for (let d = path.dirname(file); ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, "SKILL.md"))) return fs.realpathSync(d);
+    if (path.dirname(d) === d) return null;
+  }
 }
 
 function auditSkill(dir) {
@@ -279,19 +290,32 @@ function auditSkill(dir) {
   if (fs.existsSync(path.join(dir, "README.md")) && !body.includes("README.md"))
     report("warn", t, "readme-in-skill", "README.md inside the skill folder that SKILL.md never names");
 
-  // An agent reads a file that SKILL.md sends it to as instructions, so the file
-  // gets the same content checks. A file inside the skill reports under the
-  // skill. A shared file outside it reports once, under its own target.
-  for (const { rel, real } of namedMarkdown(dir, body)) {
+  // An agent reads every file that SKILL.md sends it to as instructions, and
+  // every file those send it to, so each gets the same content checks. A file
+  // inside a skill in this run reports under that skill. Any other file reports
+  // under its own ref: target. An audited skill's SKILL.md is its own audit.
+  // Only files in the skills folder lead onward. A file outside it, such as a
+  // note or a saved record, is checked only when SKILL.md names it directly.
+  const skillsRoot = path.dirname(dir) + path.sep;
+  const queue = namedMarkdown(dir, body, dir);
+  checkedFiles.add(skillPath);
+  while (queue.length) {
+    const real = queue.shift();
+    if (checkedFiles.has(real)) continue;
+    checkedFiles.add(real);
+    const owner = ownerSkill(real);
+    const inRun = owner !== null && auditSet.has(owner);
+    if (inRun && path.basename(real) === "SKILL.md") continue;
     const { body: subBody } = splitFrontmatter(fs.readFileSync(real, "utf8"));
-    if (real.startsWith(dir + path.sep)) {
-      contentChecks(t, subBody, `${rel}: `);
-    } else if (!auditedShared.has(real)) {
-      auditedShared.add(real);
+    if (inRun) {
+      contentChecks(`skill:${path.basename(path.resolve(auditSet.get(owner)))}`, subBody, `${path.relative(owner, real).replace(/\\/g, "/")}: `);
+    } else {
       const rt = `ref:${path.relative(path.dirname(dir), real).replace(/\\/g, "/")}`;
       contentChecks(rt, subBody, "");
-      report("stat", rt, "size", `${subBody.split(/\r?\n/).length} lines, named by skill:${name}`);
+      report("stat", rt, "size", `${subBody.split(/\r?\n/).length} lines, first named by skill:${name}`);
+      sharedCount++;
     }
+    queue.push(...namedMarkdown(path.dirname(real), subBody, owner ?? dir).filter((f) => f.startsWith(skillsRoot)));
   }
 
   // progressive disclosure and reference depth
@@ -731,13 +755,16 @@ function main() {
       const real = fs.realpathSync(dir);
       if (!audited.has(real)) {
         audited.add(real);
-        auditSkill(dir);
+        auditSet.set(real, dir);
       }
       skillCount++;
     }
     if (skillCount === before)
       report("error", "skills", "no-targets", `no SKILL.md targets in directory: ${root}`);
   }
+  // Every skill in the run is known before the first is audited, so a file
+  // that one skill names inside another reports under its owner in any order.
+  for (const dir of auditSet.values()) auditSkill(dir);
   crossSkillDuplicates();
   for (const file of claudeFiles) {
     if (!file.trim() || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
@@ -765,7 +792,7 @@ function main() {
     }
     console.log(`${f.target.padEnd(28)} ${f.rule.padEnd(24)} ${f.detail}`);
   }
-  console.log(`\nAudited ${audited.size} skill targets and ${claudeCount} CLAUDE.md targets.`);
+  console.log(`\nAudited ${audited.size} skill targets and ${claudeCount} CLAUDE.md targets. Checked ${sharedCount} shared files.`);
   console.log(`\n${counts.error} errors, ${counts.warn} warnings, ${counts.info} notes`);
   process.exit(counts.error > 0 ? 1 : 0);
 }
