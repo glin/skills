@@ -81,6 +81,8 @@ A duplicated block is worse than a long one. Two copies means two places to upda
 
 ## CLAUDE.md rules
 
+These rules run on every file passed to `claude` or `--claude`, such as CLAUDE.md or AGENTS.md.
+
 | Rule | Detection | Level |
 |---|---|---|
 | Stale reference | a named file or directory that does not exist in the repo | warn |
@@ -94,7 +96,7 @@ A duplicated block is worse than a long one. Two copies means two places to upda
 | Per-section size and share | reported, not gated | stat |
 | Size and instruction count | reported, not gated | stat |
 
-The stale-reference and guard checks run on every CLAUDE.md file. `--root` names the repository, and without it the file's own folder stands in. Both follow junctions and symlinks, since a linked-in package is a common home for referenced docs, and both skip whatever the repo's own ignore rules exclude, so build output and caches never reach the index. A reference counts as present if it resolves as written, resolves relative to the instruction file, or matches a file anywhere in the repo by name, so a filename cited without its directory is not reported. Only tokens ending in a trailing slash or in a file extension are considered, either a common extension or one the repo itself uses, which keeps property accesses and dotted identifiers out of the results.
+The stale-reference and guard checks follow junctions and symlinks, since a linked-in package is a common home for referenced docs, and they skip whatever the repo's own ignore rules exclude, so build output and caches never reach the index. A reference counts as present if it resolves as written, resolves relative to the instruction file, or matches a file anywhere in the repo by name, so a filename cited without its directory is not reported. Only tokens ending in a trailing slash or in a file extension are considered, either a common extension or one the repo itself uses, which keeps property accesses and dotted identifiers out of the results.
 
 The guard check is the highest-value mechanical check because acting on it needs no taste: if a rule names a validator or test the build already runs, the rule can be one line pointing at it. It reports at info because a name match is not proof the prose is redundant, only that it is worth reading for redundancy.
 

@@ -1,6 +1,6 @@
 ---
 name: audit-agent-docs
-description: "Audit the instruction files agents load every session, CLAUDE.md and AGENTS.md and SKILL.md, against Anthropic's skill-authoring guidance and progressive-disclosure rules. Measures where the words actually are, then reports stale references to files that no longer exist, prose restating a guard the repo already runs, blocks duplicated across files, case-study bloat, and invalid frontmatter. Use when: audit my skills, review CLAUDE.md, is my CLAUDE.md too long, my agent instructions are getting bloated, check a skill against best practices, before adding a new skill. For stripping LLM-marker writing out of shipped code and public docs, use deslop instead."
+description: "Audit the instruction files agents load, CLAUDE.md and AGENTS.md and SKILL.md, against Anthropic's skill-authoring guidance and progressive-disclosure rules. Measures where the words actually are, then reports stale references to files that no longer exist, prose restating a guard the repo already runs, blocks duplicated across files, case-study bloat, and invalid frontmatter. Use when: audit my skills, review CLAUDE.md, is my CLAUDE.md too long, my agent instructions are getting bloated, check a skill against best practices, before adding a new skill. For stripping LLM-marker writing out of shipped code and public docs, use deslop instead."
 argument-hint: "[paths to skill dirs in the skills source repository, and/or CLAUDE.md files]"
 ---
 
@@ -25,7 +25,9 @@ Instruction files drift the same way everywhere. A SKILL.md accumulates detail u
 node "$SKILL_DIR/scripts/audit.mjs" claude ./CLAUDE.md
 ```
 
-Read the `section` lines first and say where the mass is before choosing what to audit. A file whose largest section has never been reviewed is telling you where to go.
+For a skill-only audit, skip this step and go to step 1. A skill audit prints one `size` line per skill and no `section` lines, so set reading order from the `size` lines.
+
+For CLAUDE.md, read the `section` lines first and say where the mass is before choosing what to audit. A file whose largest section has never been reviewed is telling you where to go.
 Use size to set reading order. Step 2 covers every section.
 
 ### 1. Run the mechanical checks
@@ -41,7 +43,7 @@ node "$SKILL_DIR/scripts/audit.mjs" both \
 
 The content checks in the rubric's content table run on each audited SKILL.md and on every `.md` file it names, by a link or by a code span that holds only the path. An audited skill is one that `--skills` selects. The checks follow each named file's own links in turn, as long as the file sits in a folder that holds an audited skill. A file outside those folders gets the checks only when a SKILL.md names it directly. Each file gets its checks once. A finding in a file inside an audited skill reports under that skill, prefixed with the file's path in the skill. A finding in any other file reports under its own `ref:<path>` label, and the summary counts those files. The duplicate-text check compares SKILL.md bodies only.
 
-Two checks read the repository, and they run on CLAUDE.md files only: whether the files, directories, and symbols the instructions name still exist, and whether a rule restates a guard the repo already executes. `--root` names that repository. Without it, each CLAUDE.md file's own folder stands in, so pass `--root` for a file whose references point elsewhere in the repo. Junctions and symlinks are followed, so a doc inside a linked-in package still counts as present. A `--root` with no path is an error.
+Two checks read the repository, and they run only on files passed to `claude` or `--claude`, such as CLAUDE.md or AGENTS.md: whether the files, directories, and symbols the instructions name still exist, and whether a rule restates a guard the repo already executes. `--root` names that repository. Without it, each file's own folder stands in, so pass `--root` for a file whose references point elsewhere in the repo. Junctions and symlinks are followed, so a doc inside a linked-in package still counts as present. A `--root` with no path is an error.
 
 A skill path can be one skill directory or a directory of skills. A directory with its own `SKILL.md` counts as one skill. The summary prints how many skills and CLAUDE.md files it read. A path that does not exist, or a named category that finds nothing to read, is an error. In `both` mode you can leave out one of `--skills` and `--claude`, but not both.
 
