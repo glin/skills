@@ -32,6 +32,7 @@ Personal agent skills for Claude Code and Codex. Each skill is a folder under [s
 | [deslop](skills/deslop/SKILL.md) | Removes and prevents LLM-marker writing in code and docs. |
 | [rewrite](skills/rewrite/SKILL.md) | Turns confusing or verbose text into short, readable text. |
 | [teach](skills/teach/SKILL.md) | Explains code or a system so a developer can debug and extend it. |
+| [chart-style](skills/chart-style/SKILL.md) | Makes accessible charts in a house style, with a ggplot2 theme, end labels and sharp WebP export. |
 
 ## GitHub
 
