@@ -194,6 +194,8 @@ function contentChecks(t, body, where) {
 
 // The skills in this run: each real directory, mapped to the path the run named.
 const auditSet = new Map();
+// The folders that hold the skills in this run, each ending in a separator.
+const runRoots = new Set();
 // Each named file gets its content checks once per run, whichever skill reaches it.
 const checkedFiles = new Set();
 let sharedCount = 0;
@@ -294,9 +296,11 @@ function auditSkill(dir) {
   // every file those send it to, so each gets the same content checks. A file
   // inside a skill in this run reports under that skill. Any other file reports
   // under its own ref: target. An audited skill's SKILL.md is its own audit.
-  // Only files in the skills folder lead onward. A file outside it, such as a
-  // note or a saved record, is checked only when SKILL.md names it directly.
-  const skillsRoot = path.dirname(dir) + path.sep;
+  // Only a file in a skills folder of this run leads onward, and only to another
+  // such file. A file outside them, such as a note or a saved record, is checked
+  // only when SKILL.md names it directly. The rule depends on the file alone, so
+  // the order the skills run in cannot change what is checked.
+  const inTree = (f) => [...runRoots].some((r) => f.startsWith(r));
   const queue = namedMarkdown(dir, body, dir);
   checkedFiles.add(skillPath);
   while (queue.length) {
@@ -315,7 +319,7 @@ function auditSkill(dir) {
       report("stat", rt, "size", `${subBody.split(/\r?\n/).length} lines, first named by skill:${name}`);
       sharedCount++;
     }
-    queue.push(...namedMarkdown(path.dirname(real), subBody, owner ?? dir).filter((f) => f.startsWith(skillsRoot)));
+    if (inTree(real)) queue.push(...namedMarkdown(path.dirname(real), subBody, owner ?? dir).filter(inTree));
   }
 
   // progressive disclosure and reference depth
@@ -764,6 +768,7 @@ function main() {
   }
   // Every skill in the run is known before the first is audited, so a file
   // that one skill names inside another reports under its owner in any order.
+  for (const real of auditSet.keys()) runRoots.add(path.dirname(real) + path.sep);
   for (const dir of auditSet.values()) auditSkill(dir);
   crossSkillDuplicates();
   for (const file of claudeFiles) {
@@ -792,7 +797,7 @@ function main() {
     }
     console.log(`${f.target.padEnd(28)} ${f.rule.padEnd(24)} ${f.detail}`);
   }
-  console.log(`\nAudited ${audited.size} skill targets and ${claudeCount} CLAUDE.md targets. Checked ${sharedCount} shared files.`);
+  console.log(`\nAudited ${audited.size} skill targets and ${claudeCount} CLAUDE.md targets. Checked ${sharedCount} files outside the audited skills.`);
   console.log(`\n${counts.error} errors, ${counts.warn} warnings, ${counts.info} notes`);
   process.exit(counts.error > 0 ? 1 : 0);
 }

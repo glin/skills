@@ -219,10 +219,14 @@ try {
   fs.mkdirSync(outside);
   fs.mkdirSync(boundary);
   const badPath = "Run `~/.claude/skills/demo/scripts/check.sh` first.\n";
-  fs.writeFileSync(path.join(outside, "direct.md"), "# Direct\n\n" + badPath + "\nSee [the record](record.md).\n");
+  fs.writeFileSync(
+    path.join(outside, "direct.md"),
+    "# Direct\n\n" + badPath + "\nSee [the record](record.md) and [the hidden notes](../skills/boundary/hidden.md).\n"
+  );
   fs.writeFileSync(path.join(outside, "record.md"), "# Record\n\n" + badPath);
   fs.writeFileSync(path.join(outside, "via-topic.md"), "# Via topic\n\n" + badPath);
   fs.writeFileSync(path.join(boundary, "topic.md"), "# Topic\n\nSee [the record](../../outside/via-topic.md).\n");
+  fs.writeFileSync(path.join(boundary, "hidden.md"), "# Hidden\n\n" + badPath);
   fs.writeFileSync(
     path.join(boundary, "SKILL.md"),
     "---\nname: boundary\ndescription: Fixture for the skills-folder boundary. Use when the audit test harness runs, never in real work.\n---\n\n" +
@@ -232,7 +236,26 @@ try {
   check(/^ref:\.\.\/outside\/direct\.md\s+machine-path\s/m.test(edge), "boundary: a file outside the skills folder that SKILL.md names is checked");
   check(!/^ref:\S*record\.md/m.test(edge), "boundary: a file that an outside file names is not followed");
   check(!/^ref:\S*via-topic\.md/m.test(edge), "boundary: a topic's link out of the skills folder is not followed");
+  check(!/machine-path\s+hidden\.md: /.test(edge), "boundary: an outside file does not lead back into the skills folder");
+  check(edge.includes("Checked 1 files outside the audited skills."), "boundary: the summary counts the one outside file");
   fs.rmSync(boundary, { recursive: true });
+
+  // Two skills folders in one run: what gets checked must not depend on their order.
+  const rootA = path.join(selection, "r1");
+  const rootB = path.join(selection, "r2");
+  const skillA = path.join(rootA, "alpha");
+  const skillB = path.join(rootB, "beta");
+  fs.mkdirSync(skillA, { recursive: true });
+  fs.mkdirSync(skillB, { recursive: true });
+  const front = (n) => `---\nname: ${n}\ndescription: Fixture for a run over two skills folders. Use when the audit test harness runs, never in real work.\n---\n\n`;
+  fs.writeFileSync(path.join(skillA, "SKILL.md"), front("alpha") + "Read [the other topic](../../r2/beta/topic.md).\n");
+  fs.writeFileSync(path.join(skillB, "SKILL.md"), front("beta") + "Read [the topic](topic.md).\n");
+  fs.writeFileSync(path.join(skillB, "topic.md"), "# Topic\n\nThen read [the details](deep.md).\n");
+  fs.writeFileSync(path.join(skillB, "deep.md"), "# Deep\n\n" + badPath);
+  for (const order of [[rootA, rootB], [rootB, rootA]]) {
+    const run = spawnSync(process.execPath, [path.join(here, "audit.mjs"), "skills", ...order], { encoding: "utf8" }).stdout;
+    check(/^skill:beta\s+machine-path\s+deep\.md: /m.test(run), "two folders: the second-hop file is checked with " + path.basename(order[0]) + " first");
+  }
 
   // The skill name comes from the resolved directory, so "." inside a skill still matches its name.
   const inside = spawnSync(process.execPath, [path.join(here, "audit.mjs"), "skills", "."], { encoding: "utf8", cwd: direct });
