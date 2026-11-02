@@ -11,19 +11,19 @@ A session that waits for hours pays one of two prices. A tick inside the cache l
 
 A Claude session's own loop only pays on a one-hour cache. Claude Code gives the one-hour cache to the main conversation on a subscription within plan limits. It gives the five-minute cache to a subagent, to an API key, to Bedrock, Vertex and Foundry, to a subscription in usage credits, and to a session that `dispatch` launched with neither `--cache-ttl 1h` nor a caller's `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`. `~/.claude/docs/llm-cost-and-caching.md` owns that list.
 
-Read the lifetime from this session's own transcript before the first tick. The `this-transcript` skill finds the file. The latest assistant message with a nonzero `usage.cache_creation` names the tier it wrote: `ephemeral_1h_input_tokens` above zero means the one-hour cache, and `ephemeral_5m_input_tokens` alone means the five-minute cache. On the five-minute cache, do not loop. A four-minute tick needs 15 requests an hour, so it passes the cost of one rewrite within one to three hours, depending on the model. A 45 minute tick misses the cache every time.
+Read the lifetime from this session's own transcript before the first tick. The `this-transcript` skill finds the file. The latest assistant message with a nonzero `usage.cache_creation` names the tier it wrote: `ephemeral_1h_input_tokens` above zero means the one-hour cache, and `ephemeral_5m_input_tokens` alone means the five-minute cache. On the five-minute cache, do not loop. A four-minute tick needs 15 requests an hour, so it passes the cost of one rewrite within one to three hours, depending on the model. A 55 minute tick misses the cache every time.
 
 ## When a loop pays
 
-Count a tick in model requests. A tick whose only tool call is the wakeup is one request. A tick with one batched check and the wakeup call is two requests. One request reads the whole context at the cache read price, and a rewrite writes it at the one-hour write price. The ratio of the two sets the budget:
+Count a tick in model requests. A tick whose only tool call is the wakeup is two requests: the wakeup call, then the closing reply. A tick with one batched check is three requests. One request reads the whole context at the cache read price, and a rewrite writes it at the one-hour write price. The ratio of the two sets the budget:
 
-| Model | Read price over one-hour write price | Ticks of one request under one rewrite | Ticks of two requests |
+| Model | Read price over one-hour write price | Ticks of two requests under one rewrite | Ticks of three requests |
 | --- | ---: | ---: | ---: |
-| Sonnet 5, Opus 5 | 0.05 | 19 | 9 |
-| Opus 5.5 | 0.025 | 39 | 19 |
-| Fable 5.1 | 0.0125 | 79 | 39 |
+| Sonnet 5, Opus 5 | 0.05 | 9 | 6 |
+| Opus 5.5 | 0.025 | 19 | 13 |
+| Fable 5.1 | 0.0125 | 39 | 26 |
 
-Use the 0.05 row when the model is not in the table. At one tick per 45 minutes, nine ticks cover 6.75 hours. Run the loop only while the ticks the whole wait needs stay under the row's count for this tick's request count. Past it, let the cache expire. End the session only when no worker reports to it.
+Use the 0.05 row when the model is not in the table. At one tick per 55 minutes, six ticks cover 5.5 hours. Run the loop only while the ticks the whole wait needs stay under the row's count for this tick's request count. Past it, let the cache expire. End the session only when no worker reports to it.
 
 Do not loop when the next task needs none of the context. End the session instead. The rewrite then never happens, because the next task starts fresh.
 
@@ -36,7 +36,7 @@ Do not loop when the next task needs none of the context. End the session instea
 
 ## The loop
 
-Use the `ScheduleWakeup` tool. Set `delaySeconds` to 2700 for a one-hour cache, with room for the model's own time. Pass the tick text below as the prompt. Set `noop` to true when nothing changed, so idle ticks collapse in the owner's view.
+Use the `ScheduleWakeup` tool. Set `delaySeconds` to 3300 for a one-hour cache. Each cache read restarts the hour, so 3300 seconds leaves about five minutes. A late wakeup or a slow request uses up that margin. Pass the tick text below as the prompt. Set `noop` to true when nothing changed, so idle ticks collapse in the owner's view.
 
 The argument gives the end time. `/keepalive 3h` ends three hours after the first tick. With no argument, end after three hours. The end time never exceeds the tick budget above.
 
