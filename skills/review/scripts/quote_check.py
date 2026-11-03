@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that each review finding's quote exists at its cited file and line.
 
-  python quote_check.py --root DIR [--report FILE] [--window N] [--format json|text]
+  python quote_check.py --root DIR [--plan-root DIR] [--report FILE] [--window N] [--format json|text]
 
 This is the mechanical half of the "Verify Findings Before Acting" step in
 SKILL.md: does the quoted text exist at the cited file and line. It never
@@ -41,6 +41,25 @@ quote becomes one record with no severity, confidence or description, since
 no finding marker names them. When a quote carries several citations, the
 record keeps the one whose file holds the quote. A quote with no citation is
 skipped. A report with no finding and no cited quote yields an empty list.
+
+## Plan review lines
+
+The plan rule set asks for one line per finding, with the quotes on the line:
+
+  <check> | plan.md:12 "<exact plan quote>" | src/app.py:42 "<exact code quote>" | <sentence>
+  <check> | spec.md:7 "<exact plan quote>" | none | <sentence>
+
+When a report holds a line outside a fenced block that starts like one, a
+digit and a pipe, this script reads only such lines. A quote ends at the
+quote mark that a pipe follows. Pipes and quote marks inside it do not end
+it. A side written as `none` carries no quote and yields no record. Each
+checked quote becomes its own record. Its `id` counts finding lines in
+report order, its `side` is `plan` or `code`, and its `check` is the
+finding's check number. The plan side resolves against `--plan-root` when
+given, and against `--root` otherwise. A plan review reads the plan from its
+own folder and the code from the reviewed tree, so the two trees differ. A
+line that starts like a finding but does not fit the shape is one
+`unparseable` record.
 
 ## Finding the quote for each finding
 
@@ -138,7 +157,8 @@ against everything.
 
 ## Output
 
-One JSON record per finding on stdout, in report order:
+One JSON record per finding on stdout, in report order, or one per quoted
+side of a plan-review line, with `check` and `side` added:
 
   {"id": 1, "severity": "WARNING", "confidence": "medium",
    "file": "src/app.py", "line": "42", "description": "...",
@@ -215,6 +235,17 @@ LABELED_MARKER = re.compile(
 )
 # A "File: path:line" field with no backticks, rewritten to the backtick citation.
 FILE_LABEL = re.compile(r"(File:[ \t]*)([^\s`]+\.[A-Za-z0-9]+:\d+(?:-\d+)?)(?=[\s.,;)]|$)", re.M)
+# One plan-review finding line: check | loc "quote" | loc "quote" | sentence. A quote
+# runs to the quote mark that a pipe follows. Either side can be the word none.
+PLAN_SIDE = (
+    r'(?:(none)|([^\s"|]+?):(\d+)(?:-(\d+))?[ \t]+"(.*?)"(?=[ \t]*\|))'
+)
+PLAN_LINE_START = re.compile(r"^[ \t]*\d+[ \t]*\|", re.M)
+PLAN_LINE = re.compile(
+    r"^[ \t]*(\d+)[ \t]*\|[ \t]*" + PLAN_SIDE + r"[ \t]*\|[ \t]*" + PLAN_SIDE
+    + r"[ \t]*\|[ \t]*(.*?)[ \t]*$",
+    re.M,
+)
 
 REJECTED_VERDICTS = ("absent", "file-missing", "unparseable")
 
@@ -387,6 +418,44 @@ def parse_findings(text: str) -> tuple[list[dict], list[tuple[int, int]]]:
     if not findings:
         findings = parse_findings_prose(text)
     return findings, own_line_spans
+
+
+def parse_plan_findings(text: str) -> list[dict]:
+    """Findings in the plan rule set's line format, one record per quoted side.
+    Returns an empty list when the report holds no line outside a fenced block
+    that starts like one, so the caller falls back to the code-review layouts. A
+    line that starts like a finding but does not fit the shape yields one
+    unparseable record."""
+    outside = FENCE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    starts = list(PLAN_LINE_START.finditer(outside))
+    if not starts:
+        return []
+    findings: list[dict] = []
+    number = 0
+    for start in starts:
+        line_end = outside.find("\n", start.start())
+        raw = outside[start.start():line_end if line_end != -1 else len(outside)]
+        number += 1
+        match = PLAN_LINE.match(raw)
+        if not match:
+            findings.append({
+                "id": number, "raw": raw, "parse_error":
+                    "could not parse check, two cited quotes and a sentence from this line",
+            })
+            continue
+        check = match.group(1)
+        sides = (("plan", match.groups()[1:6]), ("code", match.groups()[6:11]))
+        description = match.group(12)
+        for side, (none, path, line1, line2, quote) in sides:
+            if none:
+                continue
+            findings.append({
+                "id": number, "raw": raw, "parse_error": None, "check": check, "side": side,
+                "severity": None, "confidence": None,
+                "file": path, "line1": int(line1), "line2": int(line2) if line2 else int(line1),
+                "description": description, "quote": quote,
+            })
+    return findings
 
 
 def attach_quotes(
@@ -639,18 +708,25 @@ def evaluate_cited_quotes(
     return results
 
 
-def check_report(text: str, root: str, window: int) -> list[dict]:
-    text = FILE_LABEL.sub(lambda m: f"{m.group(1)}`{m.group(2)}`", unlink_citations(text))
-    findings, own_line_spans = parse_findings(text)
-    candidates = quote_candidates(text, own_line_spans)
-    if findings:
-        attach_quotes(findings, candidates)
-        evaluated = [(f, *evaluate(root, f, window)) for f in findings]
+def check_report(text: str, root: str, window: int, plan_root: str | None = None) -> list[dict]:
+    plan_findings = parse_plan_findings(text)
+    if plan_findings:
+        evaluated = [
+            (f, *evaluate(plan_root if plan_root and f.get("side") == "plan" else root, f, window))
+            for f in plan_findings
+        ]
     else:
-        evaluated = evaluate_cited_quotes(root, candidates, window)
+        text = FILE_LABEL.sub(lambda m: f"{m.group(1)}`{m.group(2)}`", unlink_citations(text))
+        findings, own_line_spans = parse_findings(text)
+        candidates = quote_candidates(text, own_line_spans)
+        if findings:
+            attach_quotes(findings, candidates)
+            evaluated = [(f, *evaluate(root, f, window)) for f in findings]
+        else:
+            evaluated = evaluate_cited_quotes(root, candidates, window)
     records = []
     for finding, verdict, detail in evaluated:
-        records.append({
+        record = {
             "id": finding["id"],
             "severity": finding.get("severity"),
             "confidence": finding.get("confidence"),
@@ -660,7 +736,11 @@ def check_report(text: str, root: str, window: int) -> list[dict]:
             "quote": finding.get("quote"),
             "verdict": verdict,
             "detail": detail,
-        })
+        }
+        if plan_findings:
+            record["check"] = finding.get("check")
+            record["side"] = finding.get("side")
+        records.append(record)
     return records
 
 
@@ -668,7 +748,8 @@ def render_text(records: list[dict]) -> str:
     lines = []
     for r in records:
         where = f"{r['file']}:{r['line']}" if r["file"] else "(unparseable)"
-        lines.append(f"[{r['verdict']}] #{r['id']} {where} - {r['detail']}")
+        side = f"{r['side']} " if r.get("side") else ""
+        lines.append(f"[{r['verdict']}] #{r['id']} {side}{where} - {r['detail']}")
     return "\n".join(lines)
 
 
@@ -681,6 +762,8 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--root", required=True, help="the reviewed tree cited paths resolve against")
+    parser.add_argument("--plan-root", help="the plan folder a plan-review line's plan quote resolves "
+                                            "against, while the code quote resolves against --root")
     parser.add_argument("--report", help="path to the review report text; reads stdin when omitted")
     parser.add_argument("--window", type=int, default=DEFAULT_WINDOW,
                          help=f"lines of margin read on each side of a cited line or range "
@@ -690,6 +773,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if not os.path.isdir(args.root):
         print(f"quote_check: --root {args.root} is not a directory", file=sys.stderr)
+        return 2
+    if args.plan_root and not os.path.isdir(args.plan_root):
+        print(f"quote_check: --plan-root {args.plan_root} is not a directory", file=sys.stderr)
         return 2
     try:
         if args.report:
@@ -705,7 +791,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"quote_check: cannot read report: {exc}", file=sys.stderr)
         return 2
 
-    records = check_report(text, args.root, args.window)
+    records = check_report(text, args.root, args.window, args.plan_root)
     if args.format == "json":
         print(json.dumps(records, indent=2))
     else:

@@ -69,6 +69,8 @@ The code rules put the verdict alone on the last line, so the coordinator can te
 
 The quote check runs before the author sees any finding, so an unsupported citation never reaches the author as work. A parser failure does not prove a finding false, so unparsed findings get a manual check. Reviewers write findings in more layouts than a parser can list, so a report with no known marker still gets each cited quote checked. Those records name no finding, so a failed quote sends its finding to a hand check, never to a drop.
 
+The plan rule set's line format carries two quotes per finding, one from the plan and one from the code, in different trees. The script read neither, so every plan review checked its quotes by hand. One review wrote a one-off checker into the plan folder that split on pipes and misread two quotes holding a pipe. The script now reads each quote up to the quote mark that a pipe follows, and `--plan-root` names the plan's tree beside the reviewed one.
+
 A valid finding is not always worth acting on. A fix menu that offers every verified finding makes harmless findings read as work, and the author then has to ask which ones matter. A general rule to challenge each proposal does not stop this, because the menu shapes the recommendation. The Worth mark keeps every finding visible, so the author still decides.
 
 A runtime finding can be severe and still have nothing real that causes it. Judged on harm and cost alone, it lands in the fix-all option, and later ratings repeat that mark. The trigger test stops it at the first mark, and the note mark keeps it in front of the author.

@@ -46,13 +46,86 @@ class QuoteCheckTest(unittest.TestCase):
         write(cls.root, "lib/shared/util.py", "# lib copy\n")
         write(cls.root, "vendor/shared/util.py", "# vendor copy\n")
         write(cls.root, "docs/notes.md", "Run `make` first.\n")
+        # A plan folder for the plan-review line format, separate from the reviewed tree.
+        cls.plan_root = tempfile.mkdtemp(prefix="quote-check-plan-test-")
+        write(cls.plan_root, "plan.md", "# Plan\n\nThe helper trims once.\n")
+        write(
+            cls.plan_root, "mockups/spec.md",
+            "| State | Row |\n| --- | --- |\n| No reset | row with no reset span |\n"
+            "The markup is `<span class=\"pct\">10%</span>` on one line.\n",
+        )
 
     @classmethod
     def tearDownClass(cls) -> None:
         shutil.rmtree(cls.root, ignore_errors=True)
+        shutil.rmtree(cls.plan_root, ignore_errors=True)
 
     def check(self, report: str, window: int = MODULE.DEFAULT_WINDOW) -> list[dict]:
         return MODULE.check_report(report, self.root, window)
+
+    def check_plan(self, report: str) -> list[dict]:
+        return MODULE.check_report(report, self.root, MODULE.DEFAULT_WINDOW, self.plan_root)
+
+    def test_plan_line_checks_the_plan_and_code_quotes(self) -> None:
+        report = (
+            "Rule sources: plan rules.\n\n"
+            '1 | plan.md:3 "The helper trims once." | src/app.py:10 "return value.strip()" '
+            "| The plan claims one trim.\n"
+        )
+        records = self.check_plan(report)
+        self.assertEqual([(r["id"], r["side"], r["verdict"]) for r in records],
+                         [(1, "plan", "present"), (1, "code", "present")])
+        self.assertEqual(records[0]["check"], "1")
+        self.assertEqual(records[0]["file"], "plan.md")
+
+    def test_plan_line_with_none_code_quote_yields_one_record(self) -> None:
+        report = '4 | plan.md:3 "The helper trims once." | none | No decision is recorded.\n'
+        records = self.check_plan(report)
+        self.assertEqual([(r["side"], r["verdict"]) for r in records], [("plan", "present")])
+
+    def test_plan_line_quote_holding_pipes_and_quote_marks_parses(self) -> None:
+        report = (
+            '8 | mockups/spec.md:3 "| No reset | row with no reset span |" | none | pipes.\n'
+            '1 | spec.md:4 "`<span class="pct">10%</span>`" | none | inner quote marks.\n'
+        )
+        records = self.check_plan(report)
+        self.assertEqual([r["verdict"] for r in records], ["present", "present"])
+        self.assertEqual(records[1]["file"], "spec.md")
+
+    def test_plan_line_with_an_absent_code_quote_is_rejected(self) -> None:
+        report = '1 | plan.md:3 "The helper trims once." | src/app.py:10 "return value.trim()" | wrong.\n'
+        records = self.check_plan(report)
+        self.assertEqual([(r["side"], r["verdict"]) for r in records],
+                         [("plan", "present"), ("code", "absent")])
+
+    def test_plan_line_without_plan_root_resolves_both_sides_under_root(self) -> None:
+        report = '1 | docs/notes.md:1 "Run `make` first." | src/app.py:10 "return value.strip()" | ok.\n'
+        records = self.check(report)
+        self.assertEqual([r["verdict"] for r in records], ["present", "present"])
+
+    def test_malformed_plan_line_is_unparseable(self) -> None:
+        report = "3 | plan.md:3 The helper trims once. | none | missing quote marks.\n"
+        records = self.check_plan(report)
+        self.assertEqual([r["verdict"] for r in records], ["unparseable"])
+
+    def test_a_fenced_line_that_looks_like_a_plan_line_keeps_the_code_layout(self) -> None:
+        report = (
+            "At `docs/notes.md:1`:\n\n```text\n1 | Run `make` first.\n```\n\n"
+            "FINDING: INFO | high | docs/notes.md:1 | a table row inside the quote\n"
+        )
+        records = self.check_plan(report)
+        self.assertEqual(len(records), 1)
+        self.assertNotIn("side", records[0])
+        self.assertEqual(records[0]["severity"], "INFO")
+
+    def test_plan_lines_take_precedence_over_prose_quotes(self) -> None:
+        report = (
+            "At `src/app.py:16`:\n\n```py\n    return a + b\n```\n\n"
+            '1 | plan.md:3 "The helper trims once." | none | the fence above is not a finding.\n'
+        )
+        records = self.check_plan(report)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["side"], "plan")
 
     def test_present_quote_at_the_cited_line(self) -> None:
         report = (
@@ -579,6 +652,18 @@ class QuoteCheckTest(unittest.TestCase):
         report = "### 1. WARNING (confidence: high): bad\n\nAt `src/app.py:10`:\n\n```py\nnowhere\n```\n"
         result = self.run_cli(report)
         self.assertEqual(result.returncode, 1)
+
+    def test_cli_plan_root_resolves_the_plan_side(self) -> None:
+        report = '1 | plan.md:3 "The helper trims once." | src/app.py:10 "return value.strip()" | ok.\n'
+        result = self.run_cli(report, "--plan-root", self.plan_root, "--format", "text")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[present] #1 plan plan.md:3", result.stdout)
+        self.assertIn("[present] #1 code src/app.py:10", result.stdout)
+
+    def test_cli_exits_two_when_plan_root_is_not_a_directory(self) -> None:
+        report = '1 | plan.md:3 "The helper trims once." | none | ok.\n'
+        result = self.run_cli(report, "--plan-root", os.path.join(self.plan_root, "missing"))
+        self.assertEqual(result.returncode, 2)
 
     def test_cli_exits_two_when_root_is_not_a_directory(self) -> None:
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as fh:

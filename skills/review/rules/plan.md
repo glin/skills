@@ -58,14 +58,20 @@ Check these nine things:
 9. When the plan changes something that the code draws or computes in more than one place, the plan names every place.
 
 Use at most 30 tool calls. Return one line per finding, most severe first:
-<check number> | <plan line> "<exact plan quote>" | <file:line> "<exact code or instruction quote>" | <one sentence: what goes wrong>
-Write none for the code quote only on checks 3, 4 and 8. After the last finding, name every check you did not finish as: coverage incomplete: <check numbers>
+<check number> | <plan path:line> "<exact plan quote>" | <file:line> "<exact code or instruction quote>" | <one sentence: what goes wrong>
+Cite the plan by its path relative to the plan folder, such as plan.md:12, and the code by its repository path. Write none for the code quote only on checks 3, 4 and 8. After the last finding, name every check you did not finish as: coverage incomplete: <check numbers>
 When you finish every check and find nothing, write the rule sources and then only: No findings.
 ```
 
 ## Quote check
 
-Step 4 applies. `quote_check.py` reads no finding from this line format and exits 3, so step 4's manual check covers every finding. Check every quote in one shell call. Find the plan quote at its plan line, and the code quote at its line in `git show <target HEAD>:<path>`. Drop a finding whose quote is absent, and count the drops.
+Step 4 applies. `quote_check.py` reads this line format and returns one record per quoted side, `plan` or `code`, with the finding's check number. Run it once per report with `--plan-root <plan folder>` beside `--root`. The plan quote then resolves in the plan's folder and the code quote in the target checkout. The checkout must stand at the recorded HEAD. When main has moved past it, point `--root` at a checkout from `git worktree add <path> <recorded HEAD>` instead.
+
+```bash
+python3 "$SKILL_DIR/scripts/quote_check.py" --root <target> --plan-root <plan folder> --report <plan folder>/plan-review/<model>.md
+```
+
+Drop a finding whose plan or code quote is `absent` or `file-missing`, and count the drops. Give a `present-elsewhere` or `unparseable` record the full check by hand, as step 4 says.
 
 ## Triage
 
