@@ -34,13 +34,19 @@ Before spawning, inspect the active model with:
 codex debug models
 ```
 
-The supported Bedrock delegation path requires `multi_agent_version: v1`. The `v2` encrypted task envelope produces this provider error:
+The model's `multi_agent_version` selects the native tools. Version `v2` exposes `collaboration.*` tools. Version `v1` exposes `multi_agent_v1.*` tools, whose wait requires `targets`. An enabled `features.multi_agent_v2` overrides the catalog. A resumed or forked session keeps its saved version, and a history without one falls back to `v1`. Use the tools that the session exposes.
+
+Codex 0.163.0 and 0.165.0 completed native delegation on `openai.gpt-6.1-sol` (`v2`) with the stock catalog. Codex 0.165.0 completed it on `openai.gpt-5.6-luna` (`v1`).
+
+Do not add a `model_catalog_json` override or enable `features.multi_agent_v2` to force a version. A catalog override freezes the model metadata and base instructions until someone removes it.
+
+Codex 0.148.0-alpha.9 sent `v2` messages that Bedrock rejected with this provider error:
 
 ```text
 Invalid 'input': value did not match any expected variant
 ```
 
-When the active catalog reports `v2`, stop native delegation. A supported `model_catalog_json` override must pin that model to `v1` before a fresh Codex session starts. Apply configuration changes only within the author's authorization. Do not alter a live session's catalog or treat a saved override as a completed delegation check.
+If this error appears, stop native delegation. Report the Codex CLI version, the model, and its `multi_agent_version`. Do not retry. Do not change configuration without the author's authorization. A fresh CLI session can still run the task, as the next section describes.
 
 Complete one minimal child task before a large fan-out on a newly claimed model/provider combination. If it fails, diagnose the first error. Do not retry alternate names. Record the provider, exact model, CLI/catalog identity, and completed result. Availability and this check are execution preconditions, not claims established by reading this reference.
 
