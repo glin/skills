@@ -13,4 +13,6 @@ python3 <plan-files>/scripts/large-files.py --manifest <absolute-manifest> --pla
 
 For a run without a plan, save the shared checker's `view` output outside inventoried roots. Pass `--resource-view <absolute-view>` instead of `--plan` through either local adapter.
 
-Apply migration output through a normal owned file edit. Preserve unrelated manual rows. Apply only the matching generated block when refreshing its digest. The checker never deletes, moves, changes permissions, or bypasses locks. Existing cleanup authority still governs correction. Positional large-file arguments and exit behavior remain available for legacy plans. Exit 0 passes, exit 1 reports unsettled outputs, and exit 2 reports an input or prerequisite error.
+Apply migration output through a normal owned file edit. Preserve unrelated manual rows. Apply only the matching generated block when refreshing its digest. The checker never deletes, moves, changes permissions, or bypasses locks. Existing cleanup authority still governs correction. For the manifest check, exit 0 passes, exit 1 reports unsettled outputs, and exit 2 reports an input or prerequisite error.
+
+The separate positional size scan remains required for plan folders after migration. Follow Before a task ends in [SKILL.md](../SKILL.md) for its scope, exit behavior, and exceptions.
