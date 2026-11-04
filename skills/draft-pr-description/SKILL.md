@@ -1,6 +1,6 @@
 ---
 name: draft-pr-description
-description: "Draft a pull request title and body from current changes WITHOUT opening or editing a PR. Use when: draft PR description, write PR body, prep PR description, draft PR don't open, update PR description (revise existing without applying)."
+description: "Draft a pull request title and body from current changes WITHOUT opening or editing a PR. Use when: draft a PR, draft PR description, write PR body, prep PR description, shorten a PR description, draft PR don't open, update PR description (revise existing without applying)."
 argument-hint: "[optional: 'update' to revise an existing PR, or a base ref like 'main']"
 ---
 
@@ -19,26 +19,19 @@ Read-only commands are fine: `git diff`, `git log`, `gh pr view`, `gh pr list`, 
 
 ## Voice
 
-Distilled from how the author rewrites AI-drafted PR bodies:
-
-- A small PR (a few edited lines, or a short doc or skill change) with no template gets two or three plain bullets on what changed and why, a `---` divider, and a changes list, with no bold labels. This replaces the fix bullets below and the no-template shape in Step 4. With a template, fill the template.
-- For a fix with a reported bug, start with two plain bullets that a collaborator who missed the investigation can follow. **The bug:** what a user sees, in which component, and why it happened. **The fix:** what the change does about it. Put them at the top of the template's first section, such as Description. With no template, use them as the Summary. A rule from the repo instructions in Step 2 that puts these bullets above the template wins. The report, evidence and details follow them.
+- Open with one or two plain sentences on what changed at a high level and why, above the template's first heading, then a `---` divider. A collaborator who reads only those sentences knows what the PR does. Do not use bold **The bug:** and **The fix:** labels. A small PR (a few edited lines, or a short doc or skill change) adds up to three bullets and nothing else.
+- Keep the body short. Give at most five one-line bullets on what changed, at the level a reviewer needs, not file by file. Aim for about 300 words before the checklist. Write more only when a reviewer cannot review without it, and cut first: per-case test lists, reviewer-decision essays, merge history, and anything the diff or the CI run already shows. A merge-order dependency, such as a rebase the PR needs, gets one line.
+- Put UI screenshots in the description, in a table with one column per state, such as before and after or one license tier against another.
 - Leave out behavior the change does not touch. A line such as "X is unchanged" reads as a new problem. Name deferred work only as a "Connected to" issue link.
-- After the two bullets, give the report behind the PR. For support fixes, name the affected setup. Preserve accurate customer terminology and exact configuration identifiers. Do not replace a specific report with abstract subsystem prose. Name the kind of report as the source, such as a support ticket, without customer names or private links. Then state every client or input type that the fix's code paths cover.
-- Lead with the changes a collaborator needs to know, internal ones included. Give each secondary fix a one-line bullet after them. Leave changes that only maintain tests or evals out of the description.
-- Drop sections that would be empty or `N/A` on small PRs; keep the testing scaffolding on substantive ones.
-- Testing sections state only what was actually run and observed. Never present simulated or hypothetical runs as results. Leave a template checklist box unchecked rather than claiming an unrun step, annotating why (deferred to CI, not applicable).
+- For a support fix, add one or two sentences after the opening. Name the kind of report, such as a support ticket, without customer names or private links. Name the affected setup with the customer's exact terms and configuration identifiers, and the clients or inputs that the fix covers.
+- Order the bullets by what a collaborator needs to know, internal changes included. Leave changes that only maintain tests or evals out of the description.
+- Testing sections give one line per kind of test and what it covers, not one line per case. They state only what was actually run and observed. Never present simulated or hypothetical runs as results. Leave a template checklist box unchecked rather than claiming an unrun step, annotating why (deferred to CI, not applicable).
 - Describe the final logical change, never the iteration journey. When branch history is iteration noise (approaches added then reverted), suggest squashing before opening so description and history match.
-- Cut rationale essays and bold feature-breakdown walls; keep repro steps, file:line references, and real links. Fluff dies, substance stays.
+- Cut rationale essays and bold feature-breakdown walls. Keep repro steps for a bug and real links.
 - For a mechanical reformat, explain its reason in one sentence. Tell reviewers they can skip it only when content and behavior stay the same.
-- Point reviewers to the Decisions section. State how the PR meets the issue's requirements, then name the choices that are open to reviewer judgment.
+- Name a choice that is open to reviewer judgment in one line. Leave out choices that are already settled.
 - Separate independent examples in a code block with one blank line. Keep each example's comment with its code.
 - Apply the `rewrite` skill's Rewrite mode rules and its Tier 1 banned vocabulary.
-
-## When to Use
-
-- The author asks to "draft a PR description", "write the PR body", "prep a PR description", etc.
-- The author asks to "update" or "revise" an existing PR description without applying the change.
 
 ## Procedure
 
@@ -75,13 +68,12 @@ Check, in parallel where possible:
 
 ### 4. Draft the Body
 
-- If a PR template exists, fill it out section by section. Keep a heading even if its content is short; per the Voice rules, drop sections that would be empty or `N/A` on small PRs.
-- If no template and the PR is small, use the small-PR shape from Voice.
+- If a PR template exists, use its headings in order and answer each prompt briefly. The Voice rules win over a prompt's checklist. Drop a section that would be empty or `N/A`.
 - If no template otherwise, use a minimal structure:
-  - **Summary**: for a fix with a reported bug, the two Voice bullets. Otherwise 1 to 3 sentences on what changed and why.
-  - **Changes**: bulleted list grouped by area or file when useful.
+  - **Summary**: one or two sentences on what changed and why.
+  - **Changes**: at most five one-line bullets.
   - **Testing**: how it was verified, or "Not tested" if unknown. Do not fabricate test runs.
-- Match the tone and length of recent merged PRs.
+- Match the tone of recent merged PRs. The Voice length limits win over their length.
 - Reference issues only if found in commit messages or branch name (e.g., `Closes #123`). Do not invent issue numbers.
 - Do not include secrets, tokens, file contents from `.env`, or large diffs.
 - Treat user-provided issue, incident, or support wording as the source for the problem statement. Use the diff to describe the correction and tests. Widen the problem statement only to the scope that the fix's code paths cover.
