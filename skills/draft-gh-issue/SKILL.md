@@ -25,6 +25,7 @@ Formatting invariants (these are the whole point of this skill; get them right e
 
 Voice (distilled from how the author rewrites AI-drafted issues):
 - Open with a short first-person lede giving context ("Found while working on...") and honest status ("haven't finished the fix, still thinking about what to do").
+- Link each source where the problem first came up in the lede: a Slack permalink, or the GitHub issue, PR, or review comment. When the draft names none, search the author's working notes and plan files for them. In a public repo, link only public sources and describe the rest generically.
 - For a bug, state it right after the lede in one plain sentence. Say what a user sees and in which component. Write it for a collaborator who did not investigate. When the root cause is known, state it in one plain sentence next.
 - Problem-focused: no proposed-fix or solution section unless the author asks for one. Keep root-cause file:line references.
 - Bug/regression issues: Impact gets its own section, split per environment (dev/CI vs production), saying plainly whether it is real misbehavior or a safety check firing as designed. When the root cause is a known change, show the exact causal diff hunk and the call chain that arms it, naming the causing PR (example: rstudio/package-manager#18993).
