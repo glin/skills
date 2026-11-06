@@ -809,6 +809,350 @@ class StopCheckTests(unittest.TestCase):
         )
         self.assert_verdict(code, lines, "continue")
 
+    def test_category_budget_admits_current_unmatched_usage_after_consumed_recovery(self) -> None:
+        first, second, arguments = self.recovery_fixture()
+        self.observe_first(first, arguments)
+        arguments[arguments.index("--post-cutoff-reserve") + 1] = "19"
+        code, lines = self.recover(second, arguments)
+        self.assert_verdict(code, lines, "stop: snapshot recovery commitments reach the ceiling")
+        folder = arguments[arguments.index("--run-folder") + 1]
+        recovery = os.path.join(folder, stop_check.RECOVERY_FILE)
+        with open(recovery, "rb") as saved:
+            before = saved.read()
+        current = json.loads(json.dumps(first))
+        current["window"]["until"] = "2026-01-01T00:06:00Z"
+        flags = ["--task-category", "cross-component", "--session", "coordinator", "--since", first["window"]["since"],
+                 "--run-folder", folder, "--reserve", "8", "--launch-id", "implementation-1", "--launch-allowance", "8"]
+        with patch.object(stop_check, "now", return_value=current["window"]["until"]):
+            code, lines = self.run_script(current, *flags)
+            self.assert_verdict(code, lines, "continue")
+            self.assertIn("final cost: unknown. Current pricing is incomplete. Close must reconcile the full run", lines)
+            code, lines = self.run_script(current, *flags)
+            self.assertEqual(code, 1, lines)
+            self.assertIn("launch allocation already recorded", lines[0])
+            flags[flags.index("--launch-id") + 1] = "review-1"
+            code, lines = self.run_script(current, *flags)
+            self.assert_verdict(code, lines, "continue")
+            flags[flags.index("--launch-id") + 1] = "review-2"
+            flags[flags.index("--launch-allowance") + 1] = "51"
+            code, lines = self.run_script(current, *flags)
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+        with open(recovery, "rb") as saved:
+            self.assertEqual(saved.read(), before)
+        with open(os.path.join(folder, stop_check.BUDGET_FILE), encoding="utf-8") as saved:
+            state = json.load(saved)
+        self.assertEqual(state["allocations"], {"implementation-1": 8, "review-1": 8})
+        self.assertEqual(state["knownSpend"], 5)
+
+    def test_category_budget_keeps_tighter_caps_and_rejects_stale_or_foreign_windows(self) -> None:
+        fixture = report(priced=5, unpriced_requests=1, window_until="2026-01-01T01:00:00Z")
+        flags = ["--task-category", "cross-component", "--session", "coordinator", "--since", fixture["window"]["since"],
+                 "--run-folder", self.directory, "--reserve", "8", "--launch-id", "implementation-1", "--launch-allowance", "8"]
+        with patch.object(stop_check, "now", return_value=fixture["window"]["until"]):
+            code, lines = self.run_script(fixture, *flags, "--ceiling", "10")
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+            code, lines = self.run_script(fixture, *flags)
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+            flags[flags.index("--session") + 1] = "other"
+            code, lines = self.run_script(fixture, *flags)
+            self.assertEqual(code, 2, lines)
+        flags[flags.index("--session") + 1] = "coordinator"
+        with patch.object(stop_check, "now", return_value="2026-01-01T02:00:00Z"):
+            code, lines = self.run_script(fixture, *flags, "--until", fixture["window"]["until"])
+            self.assertEqual(code, 2, lines)
+            self.assertIn("current pricing end", lines[0])
+
+    def test_category_budget_tracks_allocations_when_live_pricing_is_unavailable(self) -> None:
+        flags = ["--task-category", "scoped", "--session", "coordinator", "--since", "2026-01-01T00:00:00Z",
+                 "--run-folder", self.directory, "--reserve", "3", "--launch-id", "implementation-1", "--launch-allowance", "13"]
+        with patch.object(stop_check, "now", return_value="2026-01-01T01:00:00Z"), patch.object(
+                stop_check, "load_report", side_effect=stop_check.CostError("pricing unavailable")):
+            code, lines = self.run_script(None, *flags)
+            self.assert_verdict(code, lines, "continue")
+            self.assertIn("coverage: unavailable", lines)
+            self.assertTrue(any(line.startswith("priced spend: unavailable") for line in lines), lines)
+            flags[flags.index("--launch-id") + 1] = "review-1"
+            code, lines = self.run_script(None, *flags)
+            self.assert_verdict(code, lines, "continue")
+            flags[flags.index("--launch-id") + 1] = "review-2"
+            code, lines = self.run_script(None, *flags)
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+
+    def test_category_budget_retains_reserves_known_spend_and_run_identity(self) -> None:
+        fixture = report(priced=5, unpriced_requests=1, window_until="2026-01-01T01:00:00Z")
+        flags = ["--task-category", "cross-component", "--session", "coordinator", "--since", fixture["window"]["since"],
+                 "--run-folder", self.directory, "--reserve", "10", "--outstanding", "5",
+                 "--launch-id", "implementation-1", "--launch-allowance", "8"]
+        with patch.object(stop_check, "now", return_value=fixture["window"]["until"]):
+            code, lines = self.run_script(fixture, *flags)
+            self.assert_verdict(code, lines, "continue")
+            fixture["combined"].update(pricedCostUsd=0, costUsd=None)
+            flags[flags.index("--reserve") + 1] = "1"
+            flags[flags.index("--outstanding") + 1] = "0"
+            flags[flags.index("--launch-id") + 1] = "review-1"
+            flags[flags.index("--launch-allowance") + 1] = "52"
+            code, lines = self.run_script(fixture, *flags)
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+            flags[flags.index("--session") + 1] = "new-coordinator"
+            fixture["source"]["sessionId"] = "new-coordinator"
+            code, lines = self.run_script(fixture, *flags)
+            self.assertEqual(code, 2, lines)
+            self.assertIn("run identity changed", lines[0])
+
+    def test_category_missing_subtotal_still_charges_known_dispatched_spend(self) -> None:
+        first, _, _ = self.recovery_fixture()
+        first["window"]["until"] = "2026-01-01T01:00:00Z"
+        first["combined"]["pricedCostUsd"] = None
+        _, _, dispatched = self.supplemental_fixture(first, 30)
+        flags = ["--task-category", "scoped", "--session", "coordinator", "--since", first["window"]["since"],
+                 "--run-folder", self.directory, "--reserve", "3", "--launch-id", "implementation", "--launch-allowance", "8",
+                 "--dispatched-cost", dispatched]
+        with patch.object(stop_check, "now", return_value=first["window"]["until"]):
+            code, lines = self.run_script(first, *flags)
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+            self.assertIn("final cost: unknown. Current pricing is incomplete. Close must reconcile the full run", lines)
+            self.assertTrue(any(line.startswith("priced spend: unavailable") and "dispatched 30.00 USD" in line for line in lines), lines)
+            with patch.object(stop_check, "load_report", side_effect=stop_check.CostError("pricing unavailable")):
+                code, lines = self.run_script(None, *flags)
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+        with open(os.path.join(self.directory, stop_check.BUDGET_FILE), encoding="utf-8") as saved:
+            self.assertEqual(json.load(saved)["knownSpend"], 35)
+
+    def test_category_retains_distinct_known_sources_across_partial_current_windows(self) -> None:
+        for missing in ("price", "entry", "report"):
+            with self.subTest(missing=missing):
+                folder = os.path.join(self.directory, missing)
+                os.mkdir(folder)
+                first = report(priced=0, unpriced_requests=1, window_until="2026-01-01T01:00:00Z")
+                _, entry, dispatched = self.supplemental_fixture(first, 20)
+                flags = ["--task-category", "cross-component", "--session", "coordinator", "--since", first["window"]["since"],
+                         "--run-folder", folder, "--reserve", "3", "--launch-allowance", "24"]
+                with patch.object(stop_check, "now", return_value=first["window"]["until"]):
+                    code, lines = self.run_script(first, *flags, "--launch-id", "implementation", "--dispatched-cost", dispatched)
+                self.assert_verdict(code, lines, "continue")
+                current = report(priced=10, unpriced_requests=1, window_until="2026-01-01T01:02:00Z")
+                entry.update(until=current["window"]["until"], pricedCostUsd=None, costUsd=None)
+                self.write("dispatched.json", {"sources": [] if missing == "entry" else [entry]})
+                supplemental = [] if missing == "report" else ["--dispatched-cost", dispatched]
+                with patch.object(stop_check, "now", return_value=current["window"]["until"]):
+                    code, lines = self.run_script(current, *flags, "--launch-id", "review", *supplemental)
+                    self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+                    self.assertIn("final cost: unknown. Current pricing is incomplete. Close must reconcile the full run", lines)
+                    entry.update(sessionId="other-worker", pricedCostUsd=5, costUsd=5)
+                    self.write("dispatched.json", {"sources": [entry]})
+                    with patch.object(stop_check, "load_report", side_effect=stop_check.CostError("pricing unavailable")):
+                        code, lines = self.run_script(None, *flags, "--launch-id", "review", "--dispatched-cost", dispatched)
+                    self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+                    complete = report(priced=10, window_until=current["window"]["until"])
+                    code, lines = self.run_script(complete, *flags[:flags.index("--launch-allowance")])
+                    self.assert_verdict(code, lines, "continue")
+                    self.assertIn("final cost: unknown. Current pricing is incomplete. Close must reconcile the full run", lines)
+                with open(os.path.join(folder, stop_check.BUDGET_FILE), encoding="utf-8") as saved:
+                    state = json.load(saved)
+                self.assertEqual(state["knownSpend"], 35)
+                self.assertEqual(state["knownSources"], {"coordinator": 10, "worker": 20, "other-worker": 5})
+                self.assertEqual(state["allocations"], {"implementation": 24})
+
+    def test_category_source_ownership_moves_without_charging_a_source_twice(self) -> None:
+        first = report(priced=0, unpriced_requests=1, window_until="2026-01-01T01:00:00Z")
+        _, entry, dispatched = self.supplemental_fixture(first, 20)
+        flags = ["--task-category", "cross-component", "--session", "coordinator", "--since", first["window"]["since"],
+                 "--run-folder", self.directory, "--reserve", "3", "--dispatched-cost", dispatched]
+        with patch.object(stop_check, "now", return_value=first["window"]["until"]):
+            code, lines = self.run_script(first, *flags)
+        self.assert_verdict(code, lines, "continue")
+        for ownership in ("child", "supplemental", "child"):
+            current = report(priced=10, unpriced_requests=1, window_until="2026-01-01T01:02:00Z")
+            entry["until"] = current["window"]["until"]
+            self.write("dispatched.json", {"sources": [entry, dict(entry)]})
+            if ownership == "child":
+                current["children"] = [dict(entry)]
+                current["combined"]["pricedCostUsd"] = 30
+            with patch.object(stop_check, "now", return_value=current["window"]["until"]):
+                code, lines = self.run_script(current, *flags)
+            self.assert_verdict(code, lines, "continue")
+            with open(os.path.join(self.directory, stop_check.BUDGET_FILE), encoding="utf-8") as saved:
+                state = json.load(saved)
+            self.assertEqual(state["knownSpend"], 30)
+            self.assertEqual(state["knownSources"], {"coordinator": 10, "worker": 20})
+        with patch.object(stop_check, "now", return_value=current["window"]["until"]):
+            code, lines = self.run_script(current, *flags, "--launch-id", "review", "--launch-allowance", "4")
+        self.assert_verdict(code, lines, "continue")
+
+    def test_category_parallel_review_counts_each_running_allocation_once(self) -> None:
+        fixture = report(priced=0, unpriced_requests=1, window_until="2026-01-01T01:00:00Z")
+        flags = ["--task-category", "cross-component", "--session", "coordinator", "--since", fixture["window"]["since"],
+                 "--run-folder", self.directory, "--reserve", "8", "--launch-allowance", "20"]
+        with patch.object(stop_check, "now", return_value=fixture["window"]["until"]):
+            for identity, workers in (("implementation", []), ("review-a", []), ("review-b", ["--outstanding-worker", "review-a=20"])):
+                code, lines = self.run_script(fixture, *flags, "--launch-id", identity, *workers)
+                self.assert_verdict(code, lines, "continue")
+            # Finishing workers does not erase their unpriced allocations.
+            code, lines = self.run_script(fixture, *flags, "--launch-id", "fix")
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+        with open(os.path.join(self.directory, stop_check.BUDGET_FILE), encoding="utf-8") as saved:
+            state = json.load(saved)
+        self.assertEqual(state["allocations"], {"implementation": 20, "review-a": 20, "review-b": 20})
+        self.assertEqual(state["preexistingWorkers"], {})
+        self.assertEqual(state["outstandingBound"], 0)
+
+    def test_category_preexisting_workers_keep_distinct_commitments(self) -> None:
+        fixture = report(priced=0, unpriced_requests=1, window_until="2026-01-01T01:00:00Z")
+        flags = ["--task-category", "cross-component", "--session", "coordinator", "--since", fixture["window"]["since"],
+                 "--run-folder", self.directory, "--reserve", "8", "--launch-allowance", "16"]
+        with patch.object(stop_check, "now", return_value=fixture["window"]["until"]):
+            code, lines = self.run_script(fixture, *flags, "--launch-id", "implementation", "--outstanding-worker", "older=24")
+            self.assert_verdict(code, lines, "continue")
+            code, lines = self.run_script(fixture, *flags, "--launch-id", "review-a", "--outstanding-worker", "older=24")
+            self.assert_verdict(code, lines, "continue")
+            code, lines = self.run_script(fixture, *flags, "--launch-id", "review-b")
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+
+    def test_category_native_child_settlement_rejects_incomplete_evidence(self) -> None:
+        fixture = report(priced=5, unpriced_requests=1, window_until="2026-01-01T01:00:00Z")
+        flags = ["--task-category", "scoped", "--session", "coordinator", "--since", fixture["window"]["since"],
+                 "--run-folder", self.directory, "--reserve", "3", "--launch-allowance", "8"]
+        with patch.object(stop_check, "now", return_value=fixture["window"]["until"]):
+            code, lines = self.run_script(fixture, *flags, "--launch-id", "implementation")
+            self.assert_verdict(code, lines, "continue")
+            fixture["combined"]["pricedCostUsd"] = 6
+            complete = dict(sessionId="worker", requests=1, unpricedRequests=0, pricedCostUsd=1, costUsd=1)
+            for defect in ({"requestCountExact": False}, {"coverageDefect": {"cause": "gap"}}, {}):
+                fixture["children"] = [dict(complete, **defect)]
+                code, lines = self.run_script(fixture, *flags, "--launch-id", "review", "--completed-launch", "implementation=worker")
+                if defect:
+                    self.assertEqual(code, 2, lines)
+                else:
+                    self.assert_verdict(code, lines, "continue")
+
+    def test_category_completed_allocation_requires_complete_source_before_release(self) -> None:
+        first, _, _ = self.recovery_fixture()
+        first["window"]["until"] = "2026-01-01T01:00:00Z"
+        raw, entry, dispatched = self.supplemental_fixture(first, 1)
+        flags = ["--task-category", "scoped", "--session", "coordinator", "--since", first["window"]["since"],
+                 "--run-folder", self.directory, "--reserve", "3", "--launch-allowance", "16"]
+        with patch.object(stop_check, "now", return_value=first["window"]["until"]):
+            code, lines = self.run_script(first, *flags, "--launch-id", "implementation")
+            self.assert_verdict(code, lines, "continue")
+            code, lines = self.run_script(first, *flags, "--launch-id", "review")
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+            for case in ("missing", "unpriced", "mismatch", "complete"):
+                with self.subTest(case=case):
+                    changed = json.loads(json.dumps(raw))
+                    if case == "unpriced":
+                        changed["parent"].update(requestCountExact=False, costUsd=None)
+                    if case == "mismatch":
+                        changed["parent"]["pricedCostUsd"] = 0
+                    self.write("worker-report.json", changed)
+                    supplemental = [] if case == "missing" else ["--dispatched-cost", dispatched]
+                    code, lines = self.run_script(first, *flags, "--launch-id", "review",
+                                                  "--completed-launch", "implementation=worker", *supplemental)
+                    if case == "complete":
+                        self.assert_verdict(code, lines, "continue")
+                    else:
+                        self.assertEqual(code, 2, lines)
+            # Settlement keeps the admitted identity, so it cannot authorize a duplicate launch.
+            code, lines = self.run_script(first, *flags, "--launch-id", "implementation", "--dispatched-cost", dispatched)
+            self.assertEqual(code, 1, lines)
+            self.assertIn("launch allocation already recorded", lines[0])
+            # A later partial report cannot erase the settled worker's known dollar.
+            first["combined"].update(pricedCostUsd=7, costUsd=None)
+            checkpoint = flags[:flags.index("--launch-allowance")]
+            code, lines = self.run_script(first, *checkpoint)
+            self.assert_verdict(code, lines, "continue")
+            first["combined"]["pricedCostUsd"] = None
+            code, lines = self.run_script(first, *checkpoint)
+            self.assert_verdict(code, lines, "continue")
+        with open(os.path.join(self.directory, stop_check.BUDGET_FILE), encoding="utf-8") as saved:
+            state = json.load(saved)
+        self.assertEqual(state["allocations"]["implementation"], 16)
+        self.assertEqual(state["settledAllocations"]["implementation"]["sessionId"], "worker")
+        self.assertEqual(state["knownSpend"], 8)
+
+    def test_category_budget_preserves_explicit_unpriced_and_absolute_limits(self) -> None:
+        fixture = report(priced=5, unpriced_requests=1, window_until="2026-01-01T01:00:00Z")
+        flags = ["--task-category", "cross-component", "--session", "coordinator", "--since", fixture["window"]["since"],
+                 "--run-folder", self.directory, "--reserve", "3", "--launch-id", "implementation-1", "--launch-allowance", "4"]
+        with patch.object(stop_check, "now", return_value=fixture["window"]["until"]):
+            code, lines = self.run_script(fixture, *flags, "--unpriced-allowance-left", "5")
+            self.assert_verdict(code, lines, "stop: unpriced usage blocks paid work")
+            code, lines = self.run_script(fixture, *flags)
+            self.assert_verdict(code, lines, "stop: unpriced usage blocks paid work")
+            code, lines = self.run_script(fixture, *flags, "--absolute-stop", "10")
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+            code, lines = self.run_script(fixture, *flags)
+            self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+            self.assertIn("absolute stop: 10.00 USD", lines)
+
+    def run_category_fix_round(self, rounds: list[str], launch: str, allowance: str) -> tuple[int, list[str]]:
+        # Cross-component work has a 40 USD ceiling and an 80 USD absolute stop.
+        fixture = report(priced=50, window_until="2026-01-01T01:00:00Z")
+        flags = ["--task-category", "cross-component", "--session", "coordinator", "--since", fixture["window"]["since"],
+                 "--run-folder", self.directory, "--reserve", "5", "--operation", "fix-round", *rounds,
+                 "--launch-id", launch, "--launch-allowance", allowance]
+        with patch.object(stop_check, "now", return_value=fixture["window"]["until"]):
+            return self.run_script(fixture, *flags)
+
+    def test_category_admits_a_converging_fix_round_between_the_ceiling_and_the_absolute_stop(self) -> None:
+        converging = ["--round", "review:3", "--round", "correction:2"]
+        code, lines = self.run_category_fix_round(converging, "fix-1", "10")
+        self.assert_verdict(code, lines, "continue")
+
+    def test_category_refuses_a_converging_fix_round_at_the_absolute_stop(self) -> None:
+        converging = ["--round", "review:3", "--round", "correction:2"]
+        code, lines = self.run_category_fix_round(converging, "fix-1", "10")
+        self.assert_verdict(code, lines, "continue")
+        code, lines = self.run_category_fix_round(converging, "fix-2", "15")
+        self.assert_verdict(code, lines, "stop: category budget commitments reach the limit")
+
+    def test_category_stops_a_fix_round_that_is_not_converging_past_the_ceiling(self) -> None:
+        code, lines = self.run_category_fix_round(
+            ["--round", "review:3", "--round", "correction:3", "--continuing-authorization", "--replan-done"],
+            "fix-1", "10")
+        self.assert_verdict(code, lines, "stop: ceiling before a fix round that is not converging")
+
+    def test_category_saved_ceiling_binds_a_later_check_without_one(self) -> None:
+        flags = ["--task-category", "cross-component", "--session", "coordinator", "--since", "2026-01-01T00:00:00Z",
+                 "--run-folder", self.directory, "--reserve", "1"]
+        with patch.object(stop_check, "now", return_value="2026-01-01T01:00:00Z"):
+            code, lines = self.run_script(report(priced=5, window_until="2026-01-01T01:00:00Z"), *flags, "--ceiling", "10",
+                                          "--launch-id", "implementation", "--launch-allowance", "1")
+            self.assert_verdict(code, lines, "continue")
+            # The category default of 40 USD cannot replace the saved 10 USD ceiling.
+            code, lines = self.run_script(report(priced=12, window_until="2026-01-01T01:00:00Z"), *flags,
+                                          "--operation", "fix-round", "--round", "review:3", "--round", "correction:3",
+                                          "--continuing-authorization", "--replan-done")
+        self.assert_verdict(code, lines, "stop: ceiling before a fix round that is not converging")
+        self.assertIn("ceiling: 10.00 USD", lines)
+
+    def test_category_refuses_a_fix_round_that_is_not_converging_when_commitments_reach_the_ceiling(self) -> None:
+        # Unpriced usage leaves measured spend at zero, under the 40 USD ceiling.
+        fixture = report(priced=0, unpriced_requests=1, window_until="2026-01-01T01:00:00Z")
+        flags = ["--task-category", "cross-component", "--session", "coordinator", "--since", fixture["window"]["since"],
+                 "--run-folder", self.directory, "--reserve", "5", "--operation", "fix-round"]
+        with patch.object(stop_check, "now", return_value=fixture["window"]["until"]):
+            code, lines = self.run_script(fixture, *flags, "--round", "review:3", "--round", "correction:2",
+                                          "--launch-id", "fix-1", "--launch-allowance", "40")
+            self.assert_verdict(code, lines, "continue")
+            self.assertIn("category admission: 40.00 USD allocated against the absolute stop 80.00 USD and against the ceiling"
+                          " 40.00 USD for a fix round that is not converging. Allocations are bounds, not measured cost", lines)
+            code, lines = self.run_script(fixture, *flags, "--round", "review:3", "--round", "correction:2",
+                                          "--round", "correction:2", "--continuing-authorization", "--replan-done",
+                                          "--launch-id", "fix-2", "--launch-allowance", "10")
+        self.assert_verdict(code, lines,
+                            "stop: category budget commitments reach the ceiling before a fix round that is not converging")
+
+    def test_category_ceiling_ignores_earlier_runs_spend(self) -> None:
+        # 5 USD this run plus 18 USD earlier stays under the 40 USD absolute stop.
+        fixture = report(priced=5, window_until="2026-01-01T01:00:00Z")
+        with patch.object(stop_check, "now", return_value=fixture["window"]["until"]):
+            code, lines = self.run_script(
+                fixture, "--task-category", "cross-component", "--session", "coordinator", "--since", fixture["window"]["since"],
+                "--run-folder", self.directory, "--ceiling", "20", "--earlier-spend", "18", "--reserve", "1",
+                "--operation", "fix-round", "--round", "review:3", "--round", "correction:3",
+                "--continuing-authorization", "--replan-done", "--launch-id", "fix-1", "--launch-allowance", "5")
+        self.assert_verdict(code, lines, "continue")
+
     def test_a_running_worker_admitted_from_the_allowance_does_not_count_twice(self) -> None:
         fixture = report(priced=5.0, unpriced_requests=2)
         code, lines = self.run_script(

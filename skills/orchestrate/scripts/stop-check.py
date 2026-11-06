@@ -58,6 +58,8 @@ LEGACY_COVERAGE = "legacy-snapshots"
 OPENING_FILE = "stop-check-opening.json"
 BLOCK_FILE = "stop-check.txt"
 RECOVERY_FILE = "snapshot-recovery.json"
+BUDGET_FILE = "admission-budget.json"
+TASK_CEILINGS = {"mechanical": 8, "scoped": 20, "cross-component": 40, "retrieval": 4, "audit": 14}
 OPERATIONS = (
     "checkpoint",
     "fix-round",
@@ -75,6 +77,7 @@ RULE_UNPRICED = "unpriced usage blocks paid work"
 RULE_DIAGNOSE = "diagnose"
 RULE_NOT_CONVERGING = "not converging"
 RULE_CEILING = "ceiling before a fix round that is not converging"
+RULE_CEILING_COMMITMENTS = "category budget commitments reach the ceiling before a fix round that is not converging"
 
 
 class CostError(Exception):
@@ -83,8 +86,8 @@ class CostError(Exception):
 
 def money(text: str) -> float:
     value = float(text)
-    if value < 0:
-        raise argparse.ArgumentTypeError(f"{text} is negative. A dollar amount is 0 or more.")
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError(f"{text} is not a finite dollar amount of 0 or more.")
     return value
 
 
@@ -129,15 +132,19 @@ def parse_arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     source.add_argument("--recovery-commitments", help="JSON dollar bounds for recovery, coordinator, check, verification, workers and close.")
     source.add_argument("--post-cutoff-reserve", type=money, default=0.0, help="Conservative reserve for all work after the frozen cutoff.")
     limits = parser.add_argument_group("limits")
-    limits.add_argument("--ceiling", type=money, required=True, help="Route ceiling in USD.")
+    limits.add_argument("--ceiling", type=money, help="Route ceiling in USD. Overrides the category default.")
+    limits.add_argument("--task-category", choices=TASK_CEILINGS, help="Task category supplying bounded admission authority when pricing is incomplete.")
     limits.add_argument("--absolute-stop", type=money, help="Absolute stop in USD. Defaults to twice the ceiling.")
     limits.add_argument("--earlier-spend", type=money, default=0.0, help="Stopped spend of earlier runs on this phase, in USD.")
     limits.add_argument("--opening-context", type=tokens, help="Coordinator context at Brief, in tokens.")
     limits.add_argument("--run-folder", help=f"Run folder. The first call saves the opening context in {OPENING_FILE}. Every call appends its block to {BLOCK_FILE}.")
     admission = parser.add_argument_group("admission")
-    admission.add_argument("--outstanding", type=money, action="append", default=[], help="Allowance of one running worker, in USD. Repeat per worker.")
+    admission.add_argument("--outstanding", type=money, action="append", default=[], help="Running worker allowance in USD. With category admission, use only for preexisting workers without saved allocations.")
+    admission.add_argument("--outstanding-worker", action="append", default=[], metavar="ID=USD", help="Category worker identity and bound. Saved allocations count once. New identities retain preexisting bounds.")
+    admission.add_argument("--completed-launch", action="append", default=[], metavar="ID=SESSION", help="Attest a category worker completed. Release its bound only with complete current-window source pricing.")
     admission.add_argument("--reserve", type=money, default=0.0, help="Reserve for required verification and Close, in USD.")
     admission.add_argument("--launch-allowance", type=money, help="Allowance of the paid launch about to start, in USD.")
+    admission.add_argument("--launch-id", help="Unique worker or coordinator allocation identity, reserved before launch. Never reuse it for another launch.")
     admission.add_argument("--unpriced-allowance-left", type=money, help="What remains of the bounded allowance the author granted for paid work while usage is unpriced, in USD. The coordinator subtracts each admitted launch from it.")
     rounds = parser.add_argument_group("rounds")
     rounds.add_argument("--operation", choices=OPERATIONS, default="checkpoint", help="The step about to run.")
@@ -146,8 +153,14 @@ def parse_arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     rounds.add_argument("--replan-done", action="store_true", help="A replan or diagnosis was completed after the latest round stop.")
     parser.add_argument("--json", action="store_true", help="Print one JSON object instead of text.")
     arguments = parser.parse_args(argv)
+    if (arguments.outstanding_worker or arguments.completed_launch) and not arguments.task_category:
+        parser.error("named worker commitments require --task-category")
     if arguments.cost_json is None and not (arguments.session and arguments.since):
         parser.error("pass --cost-json, or --session and --since")
+    if arguments.ceiling is None:
+        if not arguments.task_category:
+            parser.error("pass --ceiling or --task-category")
+        arguments.ceiling = TASK_CEILINGS[arguments.task_category]
     if arguments.absolute_stop is None:
         arguments.absolute_stop = 2 * arguments.ceiling
     return arguments
@@ -335,6 +348,10 @@ def save_recovery(arguments: argparse.Namespace, state: dict, error: str | None 
 
 def begin_recovery(arguments: argparse.Namespace) -> dict | None:
     """Consume the later observation before reading any report or running the adapter."""
+    if arguments.task_category and not arguments.snapshot_recovery:
+        if not arguments.until:
+            arguments.until = moment(now()).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return None
     if not arguments.snapshot_recovery:
         if arguments.run_folder and arguments.cost_json is None and not arguments.until:
             if (Path(arguments.run_folder) / RECOVERY_FILE).exists():
@@ -748,7 +765,7 @@ def regressions_twice(rounds: Sequence[tuple[str, int, int]]) -> bool:
 
 def decide(arguments: argparse.Namespace, counters: dict[str, Any], unpriced: bool) -> str | None:
     """Return the rule that stops the run, or None to continue."""
-    spend = counters["spend"]
+    spend = counters.get("budget_known_spend", counters["spend"])
     if spend >= arguments.absolute_stop:
         return RULE_ABSOLUTE
     if arguments.launch_allowance is not None:
@@ -759,7 +776,8 @@ def decide(arguments: argparse.Namespace, counters: dict[str, Any], unpriced: bo
             return "snapshot recovery commitments reach the ceiling"
         # Running workers already took their share of the allowance when they were admitted.
         needed = arguments.reserve + arguments.launch_allowance
-        if unpriced and (arguments.unpriced_allowance_left is None or needed > arguments.unpriced_allowance_left):
+        if unpriced and ((arguments.unpriced_allowance_left is None and not counters.get("category_budget"))
+                         or (arguments.unpriced_allowance_left is not None and needed > arguments.unpriced_allowance_left)):
             return RULE_UNPRICED
     if arguments.operation == "fix-round":
         released = arguments.continuing_authorization and arguments.replan_done
@@ -768,9 +786,187 @@ def decide(arguments: argparse.Namespace, counters: dict[str, Any], unpriced: bo
         converging = not not_converging(arguments.rounds)
         if not converging and not released:
             return RULE_NOT_CONVERGING
-        if not converging and counters["run_spend"] > arguments.ceiling:
+        if not converging and counters.get("budget_run_spend", counters["run_spend"]) > arguments.ceiling:
             return RULE_CEILING
     return None
+
+
+def category_admission(arguments: argparse.Namespace, counters: dict[str, Any], report: dict | None,
+                       unpriced: bool) -> str | None:
+    """Reserve bounded future work without describing partial accounting as a full cost."""
+    if not arguments.run_folder or not arguments.session or not isinstance(moment(arguments.since), datetime):
+        raise CostError("category admission requires a run folder, coordinator session and run start")
+    if arguments.session == "unknown" or arguments.snapshot_recovery:
+        raise CostError("category admission requires an identified current-window check")
+    end, current = moment(arguments.until), moment(now())
+    if (not isinstance(end, datetime) or not moment(arguments.since) < end
+            or not 0 <= (current - end).total_seconds() <= 300):
+        raise CostError("category admission requires a current pricing end within five minutes")
+    if report is not None:
+        window = report.get("window") or {}
+        if (report.get("source", {}).get("sessionId") != arguments.session
+                or not same_end(window.get("since"), arguments.since) or not same_end(window.get("until"), end)):
+            raise CostError("category admission report identity or current window differs")
+    path = Path(arguments.run_folder) / BUDGET_FILE
+    identity = {"session": arguments.session, "since": arguments.since, "category": arguments.task_category}
+    # One coordinator owns admission. The exclusive lock also refuses overlapping checks.
+    lock = path.with_suffix(".lock")
+    reservation = lock.open("x", encoding="utf-8")
+    try:
+        try:
+            if path.exists():
+                state = json.loads(path.read_text(encoding="utf-8"))
+                if state["identity"] != identity:
+                    raise CostError("category admission run identity changed")
+            else:
+                state = {"identity": identity, "ceiling": arguments.ceiling, "absoluteStop": arguments.absolute_stop,
+                         "earlierSpend": arguments.earlier_spend, "knownSpend": None, "allocations": {}}
+            state["ceiling"] = min(state["ceiling"], arguments.ceiling)
+            state["absoluteStop"] = min(state["absoluteStop"], arguments.absolute_stop)
+            state["earlierSpend"] = max(state["earlierSpend"], arguments.earlier_spend)
+            state["reserve"] = max(state.get("reserve", 0), arguments.reserve)
+            state["outstandingBound"] = max(state.get("outstandingBound", 0), sum(arguments.outstanding))
+            workers = state.setdefault("preexistingWorkers", {})
+            settled = state.setdefault("settledAllocations", {})
+            for value in arguments.outstanding_worker:
+                key, separator, amount = value.partition("=")
+                bound = number(float(amount)) if separator else None
+                if not key or bound is None or bound <= 0 or key in settled:
+                    raise CostError("outstanding workers require an unsettled identity and positive ID=USD bound")
+                owner = state["allocations"] if key in state["allocations"] else workers
+                owner[key] = max(owner.get(key, 0), bound)
+            if arguments.completed_launch or (settled and report is not None):
+                settle_allocations(arguments, counters, report, state)
+            if arguments.unpriced_allowance_left is not None:
+                state["unpricedAllowanceLeft"] = min(state.get("unpricedAllowanceLeft", arguments.unpriced_allowance_left),
+                                                    arguments.unpriced_allowance_left)
+            arguments.unpriced_allowance_left = state.get("unpricedAllowanceLeft")
+            arguments.ceiling = state["ceiling"]
+            counters["ceiling"] = arguments.ceiling
+            arguments.absolute_stop = state["absoluteStop"]
+            counters["absolute_stop"] = arguments.absolute_stop
+            # The ceiling compares this run's spend. The absolute stop also counts earlier runs.
+            run_known = state.get("runKnownSpend", max(0, (state["knownSpend"] or 0) - state["earlierSpend"]))
+            known = number(counters.get("known_lower_bound", counters["spend"]))
+            if known is not None:
+                state["knownSpend"] = max(state["knownSpend"] or 0, known)
+                run_known = max(run_known, round(known - arguments.earlier_spend, 4))
+            unpriced = retain_known_sources(arguments, report, state) or unpriced
+            if state["knownSources"]:
+                state["knownSpend"] = max(state["knownSpend"] or 0,
+                                          state["earlierSpend"] + sum(state["knownSources"].values()))
+                run_known = max(run_known, round(sum(state["knownSources"].values()), 4))
+            state["runKnownSpend"] = run_known
+            allocated = sum(value for key, value in state["allocations"].items() if key not in settled)
+            preexisting = state["outstandingBound"] + sum(value for key, value in workers.items() if key not in settled)
+            counters["budget_known_spend"] = max(state["knownSpend"] or 0, state["earlierSpend"])
+            counters["budget_run_spend"] = run_known
+            counters["category_budget"] = {"ceiling": state["ceiling"], "absolute_stop": state["absoluteStop"],
+                                           "allocated": allocated, "known_spend": state["knownSpend"], "unpriced": unpriced}
+            rule = decide(arguments, counters, unpriced)
+            if arguments.launch_allowance is not None:
+                if not arguments.launch_id or arguments.launch_allowance <= 0 or arguments.reserve <= 0:
+                    raise CostError("category admission requires a launch identity and positive launch and coordinator/verification/Close bounds")
+                if arguments.launch_id in state["allocations"] or arguments.launch_id in workers:
+                    rule = "launch allocation already recorded. Resolve its worker identity before continuing"
+                total = (counters["budget_known_spend"] + allocated + preexisting
+                         + state["reserve"] + arguments.launch_allowance)
+                if total >= arguments.absolute_stop and not (rule and rule.startswith("launch allocation already recorded")):
+                    rule = "category budget commitments reach the limit"
+                run_total = (counters["budget_run_spend"] + allocated + preexisting
+                             + state["reserve"] + arguments.launch_allowance)
+                if (not rule and arguments.operation == "fix-round" and not_converging(arguments.rounds)
+                        and run_total >= arguments.ceiling):
+                    rule = RULE_CEILING_COMMITMENTS
+                if not rule:
+                    state["allocations"][arguments.launch_id] = arguments.launch_allowance
+                    counters["category_budget"]["allocated"] += arguments.launch_allowance
+                    if unpriced and arguments.unpriced_allowance_left is not None:
+                        state["unpricedAllowanceLeft"] -= arguments.launch_allowance
+            state["outstanding"] = arguments.outstanding
+            state["checkedAt"] = now()
+            path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+            return rule
+        finally:
+            reservation.close()
+    finally:
+        lock.unlink()
+
+
+def retain_known_sources(arguments: argparse.Namespace, report: dict | None, state: dict) -> bool:
+    """Keep native source lower bounds across missing prices and changes in report ownership."""
+    known = state.setdefault("knownSources", {})
+    summaries = []
+    if report is not None:
+        summaries = [dict(report.get("parent") or {}, sessionId=report["source"]["sessionId"]),
+                     *(report.get("children") or [])]
+    if arguments.dispatched_cost:
+        owned = owned_sources(report) if report is not None else {arguments.session}
+        load_dispatched(arguments.dispatched_cost, owned, arguments.until, arguments.since, True, summaries)
+    seen = set()
+    for summary in summaries:
+        source = summary.get("sessionId")
+        if not source or str(source) in seen:
+            continue
+        source = str(source)
+        seen.add(source)
+        cost = number(summary.get("pricedCostUsd"))
+        if cost is not None and cost >= 0:
+            known[source] = max(known.get(source, 0), cost)
+    for item in state["settledAllocations"].values():
+        source = item["sessionId"]
+        known[source] = max(known.get(source, 0), item.get("knownCost", item["summary"]["pricedCostUsd"]))
+    return bool(known.keys() - seen)
+
+
+def settle_allocations(arguments: argparse.Namespace, counters: dict, report: dict | None, state: dict) -> None:
+    """Replace completed commitments with source costs, retaining their identities and evidence."""
+    if report is None or (arguments.completed_launch and number(counters["run_spend"]) is None):
+        raise CostError("completed allocations require current source pricing")
+    summaries = {str(child.get("sessionId")): child for child in report.get("children") or []}
+    if arguments.dispatched_cost:
+        entries: list[dict] = []
+        load_dispatched(arguments.dispatched_cost, owned_sources(report), arguments.until, arguments.since, True, entries)
+        for entry in entries:
+            if not entry.get("report"):
+                continue
+            raw = load_report(argparse.Namespace(cost_json=entry["report"]))
+            if not all(same_end(raw.get("window", {}).get(key), getattr(arguments, key)) for key in ("since", "until")):
+                raise CostError("completed allocation source window differs")
+            candidates = [dict(raw.get("parent") or {}, sessionId=raw.get("source", {}).get("sessionId")), *raw.get("children", [])]
+            selected = next((row for row in candidates if row.get("sessionId") == entry["sessionId"]), None)
+            if selected is None or any(entry.get(key) != selected.get(key) for key in ("costUsd", "pricedCostUsd", "coverage", "requestCountExact")):
+                raise CostError("completed allocation source differs from its saved report")
+            summaries[entry["sessionId"]] = selected
+    settled = state["settledAllocations"]
+    # Retained settled costs remain payable when a later partial report omits their sources.
+    for item in settled.values():
+        current = summaries.get(item["sessionId"], {})
+        retained_cost = item.get("knownCost", item["summary"]["pricedCostUsd"])
+        current_cost = number(current.get("pricedCostUsd")) or 0
+        if item["sessionId"] in owned_sources(report) and number(report.get("combined", {}).get("pricedCostUsd")) is None:
+            current_cost = 0
+        item["knownCost"] = max(retained_cost, current_cost)
+        counters["known_lower_bound"] += max(0, retained_cost - current_cost)
+    for value in arguments.completed_launch:
+        key, separator, source = value.partition("=")
+        summary = summaries.get(source)
+        if not separator or key not in {**state["allocations"], **state["preexistingWorkers"]}:
+            raise CostError("completed allocation requires an existing ID=SESSION identity")
+        if key in settled:
+            if settled[key]["sessionId"] != source:
+                raise CostError("completed allocation source identity changed")
+            continue
+        if any(item["sessionId"] == source for item in settled.values()):
+            raise CostError("completed allocation source already belongs to another allocation")
+        if (not summary or summary.get("coverage") not in (None, "recorded-reconciled")
+                or summary.get("requestCountExact") is False or whole(summary.get("requests")) is None
+                or summary.get("unpricedRequests") != 0 or summary.get("unpricedModels") or summary.get("coverageDefect")
+                or number(summary.get("pricedCostUsd")) is None or summary["pricedCostUsd"] < 0
+                or number(summary.get("costUsd")) != number(summary.get("pricedCostUsd"))
+                or summary["pricedCostUsd"] > counters["run_spend"]):
+            raise CostError("completed allocation requires complete priced source evidence")
+        settled[key] = {"sessionId": source, "summary": summary, "window": report["window"], "checkedAt": now()}
 
 
 def build(arguments: argparse.Namespace) -> tuple[str, str | None, dict[str, Any], str | None]:
@@ -808,6 +1004,17 @@ def build(arguments: argparse.Namespace) -> tuple[str, str | None, dict[str, Any
             opening = None
         if opening is not None:
             counters["opening_context"] = opening
+        if arguments.task_category and not arguments.snapshot_recovery and arguments.cost_json is None:
+            counters["pricing_error"] = str(error)
+            try:
+                if arguments.dispatched_cost:
+                    dispatched, _, dispatched_priced = load_dispatched(arguments.dispatched_cost, {arguments.session}, arguments.until, arguments.since, True)
+                    counters["known_lower_bound"] = dispatched + arguments.earlier_spend
+                    counters["dispatched_spend"] = dispatched if dispatched_priced else UNAVAILABLE
+                rule = category_admission(arguments, counters, None, True)
+                return ("stop" if rule else "continue"), rule, counters, None
+            except (CostError, OSError, ValueError, KeyError, TypeError) as admission_error:
+                return "error", None, counters, str(admission_error)
         return "error", None, counters, str(error)
     try:
         if arguments.snapshot_recovery == "retry":
@@ -817,7 +1024,8 @@ def build(arguments: argparse.Namespace) -> tuple[str, str | None, dict[str, Any
             attempt["observations"].append({"observedAt": now()})
             save_recovery(arguments, attempt)
             arguments.snapshot_recovery = "observe"
-        recovery = recovery_observation(arguments, report, attempt)
+        recovery = (None if arguments.task_category and not arguments.snapshot_recovery
+                    else recovery_observation(arguments, report, attempt))
     except (CostError, OSError, ValueError, KeyError, TypeError) as error:
         if attempt:
             save_recovery(arguments, attempt, str(error))
@@ -855,7 +1063,7 @@ def build(arguments: argparse.Namespace) -> tuple[str, str | None, dict[str, Any
     window_end = window["until"] if "until" in window else arguments.until
     try:
         dispatched, dispatched_unpriced, dispatched_priced = recovery["dispatched"] if recovery else (
-            load_dispatched(arguments.dispatched_cost, owned_sources(report), window_end, window.get("since"), bool(recovery))
+            load_dispatched(arguments.dispatched_cost, owned_sources(report), window_end, window.get("since"), bool(recovery) or bool(arguments.task_category))
             if arguments.dispatched_cost
             else (0.0, False, True)
         )
@@ -868,7 +1076,15 @@ def build(arguments: argparse.Namespace) -> tuple[str, str | None, dict[str, Any
     if unpriced:
         shown["coverage_detail"] = coverage_detail(arguments, report, dispatched_unpriced)
     priced = 0.0 if empty else number(combined.get("pricedCostUsd"))
+    counters["dispatched_spend"] = round(dispatched, 4) if dispatched_priced else UNAVAILABLE
+    counters["known_lower_bound"] = round((priced or 0) + dispatched + arguments.earlier_spend, 4)
     if priced is None:
+        if arguments.task_category:
+            try:
+                rule = category_admission(arguments, counters, report, True)
+                return ("stop" if rule else "continue"), rule, counters, None
+            except (CostError, OSError, ValueError, KeyError, TypeError) as error:
+                return "error", None, counters, str(error)
         return "error", None, counters, "the cost report has no combined.pricedCostUsd"
     counters["run_spend"] = round(priced + dispatched, 4)
     counters["dispatched_spend"] = round(dispatched, 4) if dispatched_priced else UNAVAILABLE
@@ -876,7 +1092,11 @@ def build(arguments: argparse.Namespace) -> tuple[str, str | None, dict[str, Any
     counters["cache_expiry"] = cache_expiry(report, priced, incomplete)
     if counters["cache_expiry"] == UNKNOWN:
         shown["expiry_reason"] = expiry_reason(combined, incomplete)
-    rule = decide(arguments, counters, unpriced)
+    try:
+        rule = (category_admission(arguments, counters, report, unpriced) if arguments.task_category
+                else decide(arguments, counters, unpriced))
+    except (CostError, OSError, ValueError, KeyError, TypeError) as error:
+        return "error", None, counters, str(error)
     return ("stop" if rule else "continue"), rule, counters, None
 
 
@@ -927,6 +1147,15 @@ def render_text(verdict: str, rule: str | None, counters: dict[str, Any], error:
         lines.append(f"coverage detail: {shown['coverage_detail']}")
     if counters.get("recovery"):
         lines.append(f"cost as of: {counters['recovery']['until']}, post-cutoff reserve {usd(counters['post_cutoff_reserve'])}, Close must reconcile later work")
+    if counters.get("category_budget"):
+        budget = counters["category_budget"]
+        lines.append(f"category admission: {usd(budget['allocated'])} allocated against the absolute stop {usd(budget['absolute_stop'])}"
+                     f" and against the ceiling {usd(budget['ceiling'])} for a fix round that is not converging."
+                     " Allocations are bounds, not measured cost")
+        if budget["unpriced"]:
+            lines.append("final cost: unknown. Current pricing is incomplete. Close must reconcile the full run")
+    if counters.get("pricing_error"):
+        lines.append(f"pricing unavailable: {counters['pricing_error']}")
     lines.append(f"cache_expiry: {expiry_text(counters['cache_expiry'], shown['expiry_reason'])}")
     return "\n".join(lines) + "\n"
 
