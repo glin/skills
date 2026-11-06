@@ -383,7 +383,7 @@ Triage decides whether each finding is true and in scope. That judgement needs t
 
 ## Conditional text in references
 
-- Every invocation loads the whole `SKILL.md`, and most of the file is text that only some runs need. Two independent audits proposed the same moves. The frozen-snapshot recovery, the target-moved carry procedure, delivery, dispatched seats, Codex waits, repeated-regression diagnosis and recorder duties now sit in `references/`. `SKILL.md` keeps one line that names the file and the trigger. Moved rules keep their wording, except for cross-references that the move broke.
+- Every invocation loads the whole `SKILL.md`, and most of the file is text that only some runs need. Two independent audits proposed the same moves. The frozen-snapshot recovery, the target-moved carry procedure, delivery, dispatched seats, Codex waits, repeated-regression diagnosis and recorder duties now sit in `references/`. `SKILL.md` keeps one line that names the file and the trigger. Moved rules keep their wording, except for cross-references that the move broke. A trigger must name every state in which the reference applies, including a resumed run.
 
 - The strongest objection is that a coordinator skips the line and misses a rule. `stop-check.py` prints the path of `references/pricing-recovery.md` when it exits 2 or reports `snapshot-unmatched` coverage, so that path does not depend on prose.
 
