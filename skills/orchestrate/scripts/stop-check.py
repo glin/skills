@@ -172,6 +172,15 @@ def default_arc_cost() -> Path:
     return script.parent.parent.parent / "session-cost-audit" / "scripts" / "arc_cost.py"
 
 
+def recovery_reference() -> Path:
+    # Build the path from this script's own location, so it never depends on prose.
+    return Path(os.path.abspath(__file__)).parent.parent / "references" / "pricing-recovery.md"
+
+
+def wants_recovery_reference(verdict: str, counters: dict[str, Any]) -> bool:
+    return verdict == "error" or "snapshot-unmatched" in (counters["shown"]["coverage_detail"] or "")
+
+
 def load_report(arguments: argparse.Namespace) -> dict[str, Any]:
     if arguments.cost_json is not None:
         try:
@@ -1145,6 +1154,8 @@ def render_text(verdict: str, rule: str | None, counters: dict[str, Any], error:
     ]
     if shown["coverage_detail"]:
         lines.append(f"coverage detail: {shown['coverage_detail']}")
+    if wants_recovery_reference(verdict, counters):
+        lines.append(f"recovery reference: {recovery_reference()}")
     if counters.get("recovery"):
         lines.append(f"cost as of: {counters['recovery']['until']}, post-cutoff reserve {usd(counters['post_cutoff_reserve'])}, Close must reconcile later work")
     if counters.get("category_budget"):
@@ -1175,7 +1186,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if verdict != "error":
                 verdict, error = "error", f"cannot write {path}: {failure.strerror}"
     if arguments.json:
-        output = json.dumps({"verdict": verdict, "rule": rule, "error": error, **counters}, indent=2) + "\n"
+        payload = {"verdict": verdict, "rule": rule, "error": error, **counters}
+        if wants_recovery_reference(verdict, counters):
+            payload["recovery_reference"] = str(recovery_reference())
+        output = json.dumps(payload, indent=2) + "\n"
     else:
         output = render_text(verdict, rule, counters, error)
     sys.stdout.write(output)

@@ -10,6 +10,7 @@ The recorder owns its output format and location.
 - [Eligibility](#eligibility)
 - [Costs](#costs)
 - [Close and resume](#close-and-resume)
+- [Selection and review rules](#selection-and-review-rules)
 
 ## Capture
 
@@ -236,3 +237,26 @@ Save supplements as separate reviewer entries. A repeated configuration does not
 Update triage and fix dispositions without deleting original finding attribution.
 The recorder preserves prior published evidence when a continuation adds new evidence.
 It never deletes the source run folder.
+
+## Selection and review rules
+
+Read this section at Brief when a recorder is selected.
+
+An explicit owner opt-out wins. Keep its resolved identity in the reserved run folder through continuation.
+Resolve it before any worker launch. Save its loaded bytes, identity, and hash as the Capture section specifies.
+The recorder is separate from the review rules. Never change reviewer criteria to select a recorder.
+If the selected recorder cannot load, report the gap and retain the review inputs.
+Public instructions never name a private recorder.
+
+
+Pass the run folder and input-retention requirement to `review`.
+Capture configurations at launch and save reports and triage after each round.
+Native reviewers return through the output mode `review` selected for them. Do not read reports twice solely for recording.
+
+At every close, stop, or failure after review, invoke the selected recorder for eligible observations.
+Two verified reviewer configurations must review the same immutable candidate in one round.
+The same model at two known efforts qualifies. Repeated configurations and differences across rounds do not qualify.
+Implementer and coordinator configurations do not count. Unknown values never establish a difference.
+Never add a reviewer to qualify.
+Update the same run identity after continuation. Save the recorder's durable path in the plan.
+Recording failure preserves retry inputs and does not block normal delivery.

@@ -381,6 +381,14 @@ Triage decides whether each finding is true and in scope. That judgement needs t
 
 - Standalone resource views let plan-free runs check the disposition contract. Saving checked resource state under the plan branch rules prevents uncommitted closure edits without changing delivery authority.
 
+## Conditional text in references
+
+- Every invocation loads the whole `SKILL.md`, and most of the file is text that only some runs need. Two independent audits proposed the same moves. The frozen-snapshot recovery, the target-moved carry procedure, delivery, dispatched seats, Codex waits, repeated-regression diagnosis and recorder duties now sit in `references/`. `SKILL.md` keeps one line that names the file and the trigger. Moved rules keep their wording, except for cross-references that the move broke.
+
+- The strongest objection is that a coordinator skips the line and misses a rule. `stop-check.py` prints the path of `references/pricing-recovery.md` when it exits 2 or reports `snapshot-unmatched` coverage, so that path does not depend on prose.
+
+- The same change cut the admission persistence and refusal sentences. `stop-check.py` enforces them and prints the refusal, so a prose copy only goes stale when the script changes.
+
 ## Sources
 
 - [Claude Code model configuration](https://code.claude.com/docs/en/model-config) owns the provider alias defaults.

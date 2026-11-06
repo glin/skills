@@ -1482,6 +1482,44 @@ class StopCheckTests(unittest.TestCase):
             lines,
         )
 
+    def test_recovery_reference_path_is_printed_on_exit_2_and_on_snapshot_unmatched(self) -> None:
+        expected = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), "references", "pricing-recovery.md"))
+        self.assertTrue(os.path.isfile(expected), expected)
+
+        def printed(lines: list[str]) -> list[str]:
+            return [os.path.normpath(line.split(": ", 1)[1]) for line in lines if line.startswith("recovery reference: ")]
+
+        failing = self.write("arc_cost.py", "import sys\nsys.exit('Arc cost command is unavailable.')\n")
+        code, lines = self.run_script(
+            None, "--session", "coordinator", "--since", "2026-01-01T00:00:00Z",
+            "--arc-cost", failing, "--ceiling", "20",
+        )
+        self.assertEqual(code, 2, lines)
+        self.assertEqual(printed(lines), [expected], lines)
+        fixture = report(requests=3, priced=5.0)
+        for summary in (fixture["parent"], fixture["combined"]):
+            summary.update(coverage="billed-with-unknown-coverage", requestCountExact=False, costUsd=None)
+        fixture["parent"]["coverageDefect"] = {"kind": "billed-with-unknown-coverage",
+                                               "since": "2026-01-01T00:01:00Z", "cause": "snapshot-unmatched"}
+        code, lines = self.run_script(fixture, "--ceiling", "40")
+        self.assertNotEqual(code, 2, lines)
+        self.assertEqual(printed(lines), [expected], lines)
+        code, lines = self.run_script(report(), "--ceiling", "40")
+        self.assertEqual(printed(lines), [], lines)
+
+        def json_reference(code_and_lines: tuple[int, list[str]]) -> object:
+            return json.loads(chr(10).join(code_and_lines[1])).get("recovery_reference")
+
+        failed_json = self.run_script(
+            None, "--json", "--session", "coordinator", "--since", "2026-01-01T00:00:00Z",
+            "--arc-cost", failing, "--ceiling", "20",
+        )
+        self.assertEqual(failed_json[0], 2, failed_json[1])
+        self.assertEqual(os.path.normpath(json_reference(failed_json)), expected)
+        unmatched_json = self.run_script(fixture, "--json", "--ceiling", "40")
+        self.assertEqual(os.path.normpath(json_reference(unmatched_json)), expected)
+        self.assertIsNone(json_reference(self.run_script(report(), "--json", "--ceiling", "40")))
+
     def test_pricing_failure_exits_2_and_prints_unavailable_fields(self) -> None:
         failing = self.write("arc_cost.py", "import sys\nsys.exit('Arc cost command is unavailable.')\n")
         code, lines = self.run_script(
