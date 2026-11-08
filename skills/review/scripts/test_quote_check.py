@@ -92,6 +92,14 @@ class QuoteCheckTest(unittest.TestCase):
         self.assertEqual([r["verdict"] for r in records], ["present", "present"])
         self.assertEqual(records[1]["file"], "spec.md")
 
+    def test_plan_line_quote_with_escaped_quote_marks_still_matches(self) -> None:
+        # A reviewer that escapes the double quotes inside its quote still cites real text.
+        report = (
+            '1 | spec.md:4 "`<span class=\\"pct\\">10%</span>`" | none | escaped inner quote marks.\n'
+        )
+        records = self.check_plan(report)
+        self.assertEqual([r["verdict"] for r in records], ["present"])
+
     def test_plan_line_with_an_absent_code_quote_is_rejected(self) -> None:
         report = '1 | plan.md:3 "The helper trims once." | src/app.py:10 "return value.trim()" | wrong.\n'
         records = self.check_plan(report)

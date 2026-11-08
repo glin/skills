@@ -254,6 +254,17 @@ def normalize(text: str) -> str:
     return WHITESPACE.sub(" ", text).strip()
 
 
+def quote_variants(quote: str) -> list[str]:
+    """The quote as written, then with backslash-escaped double quotes unescaped.
+    A reviewer that quotes a line holding double quotes often writes them as \\" inside
+    its own quoted field, and that text is still the file's text."""
+    variants = [quote]
+    unescaped = quote.replace('\\"', '"')
+    if unescaped != quote:
+        variants.append(unescaped)
+    return variants
+
+
 def paths_match(a: str, b: str) -> bool:
     """True when the two paths are the same, or one is the other's path-component
     suffix, so a short prose form (`app.py`) matches the full repository-relative
@@ -606,13 +617,13 @@ def find_quote_line(lines: list[str], quote: str) -> int | None:
     contains the quote after whitespace normalization, or None if it is nowhere in
     the file. Used only after the cited window misses, to tell a real quote at the
     wrong line from one that is not in the file at all."""
-    norm_quote = normalize(quote)
+    norm_quotes = [normalize(q) for q in quote_variants(quote)]
     span = quote.count("\n") + 1 + 4
     n = len(lines)
     for start in range(1, n + 1):
         end = min(n, start + span - 1)
-        snippet = "\n".join(lines[start - 1:end])
-        if norm_quote in normalize(snippet):
+        snippet = normalize("\n".join(lines[start - 1:end]))
+        if any(q in snippet for q in norm_quotes):
             return start
     return None
 
@@ -649,8 +660,8 @@ def _locate_quote(root: str, finding: dict, window: int) -> tuple[str, str]:
     lo = max(1, finding["line1"] - window)
     hi = min(len(lines), finding["line2"] + window + max(0, quote_line_count - 1))
     if lo <= len(lines):
-        snippet = "\n".join(lines[lo - 1:hi])
-        if normalize(finding["quote"]) in normalize(snippet):
+        snippet = normalize("\n".join(lines[lo - 1:hi]))
+        if any(normalize(q) in snippet for q in quote_variants(finding["quote"])):
             return "present", f"found within lines {lo}-{hi}"
 
     found_at = find_quote_line(lines, finding["quote"])
