@@ -306,6 +306,7 @@ Triage decides whether each finding is true and in scope. That judgement needs t
 - `dispatch.py` is the default launcher. `dispatch.sh` keeps the same flags, so a fallback drops none.
 - A detached dispatch's log is read once after launch. A launch can die at once on a bad model name, and only its log shows why.
 - `--prompt` takes `FILE` and rejects prompt text. A coordinator passed the text, and the error did not name the mistake.
+- The launchers refuse only an empty prompt and pass a prompt that starts with a slash to the harness. Arc's launch routes now pass every slash prompt through, and a launch is the owner's command, so a refusal in the launcher blocked a session the owner asked for, such as one that starts with a slash skill.
 - Every flag carries a one-line description. From names alone, a coordinator confused `--read-only` with `--full-access`, and `--attach` with `--wait`.
 - A writable wait (`--wait-launch` or legacy `--wait`) prints the capped result text. Reading the result file costs another round trip.
 - A read-only wait prints its result path, not the report text. A coordinator read a reviewer's report in its launch log before blinding, so the judge of that review was not blind. Read-only marks a review because every review launch is read-only. A read-only analysis that wants the text pays one more read.
