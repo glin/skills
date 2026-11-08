@@ -31,6 +31,7 @@ Check:
 - Do skipped tests make a green run ambiguous?
 - Do tests scan unrelated untracked files, ignored worktrees, caches, or generated output?
 - Does the suite run the built artifact where build substitution or host behavior matters?
+- Do reused test results identify the tested code, command, and relevant setup? Do claims of existing failures reproduce matching errors on the comparison revision?
 - Can an architectural guard miss nested files, generated entry points, or an import through a facade?
 - Does a guard fail when its forbidden case is introduced?
 - Are fast, focused, and full verification lanes explicit about omitted coverage?
@@ -62,6 +63,7 @@ Check:
 - Concurrent read-modify-write updates and lost-update risk.
 - Stable identity and normalization for paths, IDs, models, and request keys.
 - Deletion, truncation, partial-write, interruption, and restart semantics.
+- Whether saved results rebuild or become invalid when calculation or parsing rules change, even when their format stays unchanged.
 - Positive bounds on queues, caches, maps, transcript reads, diff work, and retries.
 - Synchronous work on editor, UI, or request-handling threads.
 - Reset or cleanup commands against a complete registry of owned state.

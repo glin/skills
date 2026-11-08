@@ -7,6 +7,8 @@ description: "Audit a software repository for correctness risks, maintainability
 
 Produce a measured audit and an implementation order. The goal is safer change, not more folders, fewer tests, or a cleaner-looking diagram.
 
+[README.md](README.md) records why the audit rules exist. Read the relevant rationale before changing a rule, and update it in the same commit.
+
 ## Boundaries
 
 - Treat the audit as read-only unless the author also asks for implementation.

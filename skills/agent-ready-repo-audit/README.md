@@ -1,0 +1,106 @@
+# Why the repository audit rules exist
+
+This file explains the decisions behind the audit procedure and its inspection rubric.
+It supports changes to the audit procedure rather than adding work to every audit.
+
+## Contents
+
+- Changing a rule
+- Historical backfill
+- Approved additions from the Arc audit comparison
+
+## Changing a rule
+
+Before changing a rule, read the entry that explains its purpose.
+Record the failure it prevents, the evidence behind the change, and the boundary that keeps it proportionate.
+Link the relevant commit or retained decision.
+When history supplies no original explanation, label the rationale as reconstructed rather than inventing an incident.
+
+## Historical backfill
+
+The skill's history contains its initial addition and a later discoverability addition.
+Their commit messages name the changes but do not describe the incidents or discussions that prompted them.
+The entries below reconstruct the rationale from those committed rules.
+They do not claim to recover the author's original reasoning.
+
+### Initial procedure and boundaries
+
+Source: `384d54f705ff2afd280ba08fe50b660a5e9aea0b`, added on 2026-09-14.
+Rationale status: reconstructed from the initial committed procedure and rubric.
+
+| Rule family | Failure it prevents | Boundary |
+| --- | --- | --- |
+| Read-only scope, working-tree baseline, and explicit publication authority | An audit changes or publishes work that the author only asked it to inspect. | Implementation requires its own authority. |
+| Product requirements and source-specific behavior | A generic cleanup removes a distinction the product needs. | Similar code alone does not justify a shared abstraction. |
+| Ground truth and measured baseline | Recommendations rest on stale docs, an unfamiliar tool, or a failure caused by the checkout. | Separate product defects from environment and harness failures. |
+| Complete inventories for classification audits | A sample is presented as coverage of every test or component. | A focused audit can stay focused when it states its scope. |
+| Independent lanes and parent verification | Delegated claims reach the report without anyone confirming the cited failure. | Delegate only when authorized and useful. |
+| Evidence, priority, and smallest treatment | File size or aesthetic preference becomes an urgent finding. | Priority follows concrete harm. |
+| Dependency order and incremental changes | A broad rewrite changes behavior before its verification and shared contracts are trustworthy. | File moves and behavior changes remain separately reviewable. |
+| Measured prototypes and preserved test coverage | Faster tests stop exercising a failure that the existing suite catches. | Compare equivalent behavior at the same boundary. |
+| Promotion to types, guards, and canonical sources | A recurring failure produces more instructions while the underlying duplication survives. | Keep prose for requirements that stronger mechanisms cannot carry. |
+| Explicit deliverables and strengths | The author receives a list of defects without confidence, sequence, or guidance on what to preserve. | A structural diagram is useful only when evidence justifies structural change. |
+
+### Initial inspection lanes
+
+Source: the rubric introduced by `384d54f705ff2afd280ba08fe50b660a5e9aea0b`.
+Rationale status: reconstructed from the failures each lane explicitly asks an auditor to inspect.
+
+| Lane | Why the auditor checks it | Limit |
+| --- | --- | --- |
+| Verification integrity | A green result can omit the relevant artifact, nested file, or assertion. | Establish what ran before interpreting its result. |
+| Development tooling | Builds, lint, types, tests, packaging, and CI can disagree about supported source and runtime behavior. | Recommend a tool change only for an evidenced gap. |
+| State, input, and recovery | Valid ordinary input can still fail after interruption, replacement, concurrency, or restart. | Preserve deliberate product limits and report their cost. |
+| Architecture and ownership | Named boundaries can remain absent from imports and physical ownership. | A folder needs an ownership or isolation benefit. |
+| Duplication and drift | Independent copies of one contract acquire different behavior. | Similar mechanics with different policies do not require one implementation. |
+| Parallel agent work | Shared files, indexes, fixtures, ports, or build outputs let independent workers interfere. | Assign ownership around actual mutable resources. |
+| Test suite | Repeated setup and leaked state add cost or flakiness without adding coverage. | Test count alone establishes neither waste nor missing coverage. |
+| Instructions and documentation | Stale references and duplicated guidance send later agents to the wrong place. | Keep operational routing separate from subsystem explanations. |
+
+### Team discoverability
+
+Source: `1575651f469ab81326c2ddb16a4027c18708908e`, added on 2026-10-07.
+Rationale status: reconstructed from the added task-based review.
+
+Accurate documents can still leave a new teammate unable to complete a common task.
+This lane asks a reader to perform repository-specific jobs using only the available documentation.
+It exposes necessary knowledge that exists only in one person's notes or conversation.
+
+The existing documentation lane checks accuracy and duplication.
+Discoverability checks whether those documents actually answer the reader's questions.
+It does not require another instruction file or Arc's document arrangement.
+Process and ownership changes remain proposals for the repository owner.
+
+## Approved additions from the Arc audit comparison
+
+Source: the owner's approval in Codex session `01a1bcfe-d97a-7423-8230-46cae99cb411` on 2026-11-08.
+The owner requested the two narrow checks, an instruction-file audit, and this historical rationale backfill.
+Opus and Astra independently identified these checks as useful additions before approval.
+
+### Reused verification evidence
+
+A repository can accept yesterday's passing result after today's code changes.
+It can also dismiss a new failure because an older run failed in the same file for another reason.
+The auditor checks whether the normal workflow ties reused results to tested code and relevant setup.
+Claims of existing failures require the matching error on the comparison revision.
+
+Running the audit's own tests on the correct code is already part of establishing its baseline.
+This added check assesses the repository's protection against reusing stale or unrelated evidence.
+A CI requirement for a pass on the current commit can satisfy it.
+It does not prescribe report hashes, custom acceptance scripts, or Arc's approval machinery.
+
+### Saved results after rule changes
+
+A fixed calculation can produce correct new results while old saved results retain the previous answer.
+Both answers can have the same valid format, so format validation does not establish compatibility.
+The auditor checks whether saved calculations and parsed facts rebuild or become invalid after incompatible rule changes.
+
+This extends recovery checks to a change in meaning without a change in stored shape.
+A version check, targeted rebuild, or complete rebuild can satisfy it.
+A repository without reusable derived results has no work to do for this check.
+
+### Keeping the additions narrow
+
+The comparison also considered separate rules for documentation ownership and the limits of documentation inventory tests.
+The existing reading-guide, documentation-accuracy, and guard checks already cover those duties.
+They do not justify another inspection lane.
