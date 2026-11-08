@@ -518,7 +518,7 @@ class ArcStartTests(ArcStubTestCase):
 
     def test_local_prompt_incompatibilities_refuse_before_contact_on_both_launchers(self):
         for shell in (False, True):
-            for content in (b"X" * (60 * 1024), b"", b" \n /command", b"\xef\xbb\xbf /command"):
+            for content in (b"X" * (60 * 1024), b"", b" \n ", b"\xef\xbb\xbf "):
                 with self.subTest(shell=shell, size=len(content)):
                     self.arc_calls.unlink(missing_ok=True)
                     self.prompt_path.write_bytes(content)
@@ -531,6 +531,20 @@ class ArcStartTests(ArcStubTestCase):
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertIn("must exist", result.stderr)
             self.assertEqual(self.calls(), [])
+
+    def test_slash_prompt_passes_the_local_prompt_check_on_both_launchers(self):
+        for shell in (False, True):
+            for content in (b"/ship plan.md", b" \n /ship plan.md", b"\xef\xbb\xbf /ship plan.md"):
+                with self.subTest(shell=shell, content=content):
+                    self.arc_calls.unlink(missing_ok=True)
+                    self.prompt_path.write_bytes(content)
+                    result = self.launch(shell=shell)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertNotIn("refused before acceptance", result.stderr)
+                    self.assertNotIn("prompt must contain text", result.stderr)
+                    self.assertEqual(self.verbs()[0], "windows")
+                    self.assertEqual(self.verbs()[-1], "start")
+                    self.assertIsNone(self.run_call())
 
     def test_no_windows_reports_no_available_window_on_both_launchers(self):
         for shell in (False, True):

@@ -318,8 +318,8 @@ def try_arc_start(args, cwd, prompt_path, name):
         # Match JavaScript trimStart, including its UTF-8 BOM handling.
         whitespace = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
         text = prompt.decode("utf-8-sig", errors="replace").lstrip(whitespace)
-        if not text or text.startswith("/"):
-            return refuse("the prompt must contain text without a prompt-box command")
+        if not text:
+            return refuse("the prompt must contain text")
     except OSError as error:
         return refuse(f"the prompt file is unavailable: {error}")
 
