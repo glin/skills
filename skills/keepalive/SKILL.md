@@ -36,17 +36,21 @@ Do not loop when the next task needs none of the context. End the session instea
 
 ## The loop
 
-Use the `ScheduleWakeup` tool. Set `delaySeconds` to 3300 for a one-hour cache. Each cache read restarts the hour, so 3300 seconds leaves about five minutes. A late wakeup or a slow request uses up that margin. Pass the tick text below as the prompt. Set `noop` to true when nothing changed, so idle ticks collapse in the owner's view.
+Use the `ScheduleWakeup` tool. Set `delaySeconds` to 3300 for a one-hour cache. Each cache read restarts the hour, so 3300 seconds leaves about five minutes. A late wakeup or a slow request uses up that margin. Set `noop` to true when nothing changed, so idle ticks collapse in the owner's view.
 
-The argument gives the end time. `/keepalive 3h` ends three hours after the first tick. With no argument, end after three hours. The end time never exceeds the tick budget above.
+The owner sees each wakeup prompt and reason in the session activity. Pass the tick text below as the prompt, verbatim, with only the file path and the end time filled in. Write the reason as one plain sentence. The task list, the worker ids and the internal names stay in the continuation file. A prompt that carries them puts a wall of internal text in the owner's view on every tick.
+
+The argument gives the end time. `/keepalive 3h` ends three hours after the first tick. With no argument, end after three hours. The end time never exceeds the tick budget above. The longest loop is the row's tick count times the tick length. For example, 19 ticks of 55 minutes end after about 17 hours.
 
 Tick text, with the file path and the end time filled in:
 
 ```text
-Keepalive tick. Follow <continuation file>. Read new messages. Stop the loop with stop true when the work it waits for is complete, when the owner wrote, or when <end time> passed. Otherwise make at most one batched tool call, which confirms the branch tip, reads each Codex worker's completion route once its expected finish time passed, and reads a Claude worker's transcript only when its report is 50 minutes past its expected time. Answer in one line. Schedule the next tick with noop true when nothing changed.
+Keepalive tick. Follow <continuation file>. Read new messages. If the owner wrote, reply first in its own message. If the reply needs a lookup, acknowledge the message first and reply after the lookup. Then finish only the calls that leave the work safe, and stop the loop with stop true. Also stop the loop when the work it waits for is complete or when <end time> passed. If no stop condition holds, make at most one batched tool call. That call confirms the branch tip. It reads each Codex worker's completion route once its expected finish time passed. It reads a Claude worker's transcript only when its report is 50 minutes past its expected time. Answer in one line. Then schedule the next tick, with noop true when nothing changed.
 ```
 
-Check every stop condition before you schedule again. A tick that finds a report or a landing does that work, records it in the plan, checks the stop conditions, and only then schedules the next tick with `noop` false.
+An owner message ends the loop, and it takes priority over a worker report that arrives in the same tick. Reply to the owner first, in its own message. If the reply needs a lookup, acknowledge the message first and reply after the lookup. Then finish only the calls that leave the work safe, such as a commit of a dirty file. Then stop the loop with `stop` true. Say that the loop is stopping, and confirm that it stopped after the call succeeds. Say that `/keepalive` starts it again. A message that arrives in the middle of a tick gets the same order.
+
+Check every stop condition before you schedule again. A tick that finds a report or a landing does that work, records it in the plan, and checks the stop conditions. Only when no stop condition holds does it schedule the next tick with `noop` false.
 
 ## Codex sessions
 
