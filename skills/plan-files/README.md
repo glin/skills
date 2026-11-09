@@ -24,6 +24,10 @@ A plan serves six jobs for a later session that never saw the conversation. The 
 - **Retrospectives** record a failure, why the checks missed it, and the guard that now prevents it. The guard changes how later sessions work. The account explains the guard.
 - **Handoffs, mockups and research** stay inside the plan folder that owns them, for the same single move.
 
+## Findings and closure
+
+Optional observations do not create unfinished requested work. Material defects retain an owner, even when their correction needs another task. Separating those cases prevents incidental polish from keeping a settled plan open.
+
 ## What does not belong
 
 - Dependency trees, build output and copied checkouts. A package install or a branch rebuilds them.

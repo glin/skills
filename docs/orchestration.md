@@ -100,7 +100,7 @@ A move of an action to a new owner can drop a visible effect while the return va
 - A context overrun alone does not block review of a green commit. The commit holds the work, and review shows what remains.
 - An implementer keeps its last five calls for its commit and report. Without a commit, the round is wasted.
 
-The implementer iterates with the project's iteration command, or with the tests its change touches, and runs the full gate once per candidate SHA. One run spent 37 of its implementer's 68 minutes waiting on repeated full `npm test` runs, while the project's instructions already named a faster iteration command. The full gate still decides delivery, so the narrower loop moves an integration failure later but never lets one land.
+The implementer uses named tests during edits and runs the declared iteration command before a reviewable candidate commit. That command must pass unless existing authority permits its exact failure. A broader passing run on the same final content satisfies the unit checks it includes. The full gate runs once per candidate SHA. The unit iteration command can include whole unit lanes, because selected files can miss dependent harnesses. One run spent 37 of its implementer's 68 minutes waiting on repeated full `npm test` runs, while the project's instructions already named a faster iteration command. The full gate still decides delivery, so the narrower loop moves an integration failure later but never lets one land.
 
 ## Review
 
