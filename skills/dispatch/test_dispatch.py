@@ -372,6 +372,18 @@ class ArcStartTests(ArcStubTestCase):
                 self.assertEqual(self.verbs(), ["windows", "--help", "start", "start"])
                 self.assertIsNone(self.run_call())
 
+    def test_delivery_refusal_with_a_launch_id_ends_owned_claude_with_arcs_reason(self):
+        self.env["DISPATCH_TEST_ARC_REPLY_OVERRIDE"] = json.dumps({"set": {"launchId": "launch-1"}})
+        for shell in (False, True):
+            with self.subTest(shell=shell):
+                self.arc_calls.unlink(missing_ok=True)
+                result = self.launch(["--permission-mode", "acceptEdits"], "refused", shell)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("Arc refused the launch: The requested setup is unavailable. No worker", result.stderr)
+                self.assertNotIn("mode: Arc delivery unknown", result.stdout)
+                self.assertEqual(self.verbs(), ["windows", "--help", "start", "start"])
+                self.assertIsNone(self.run_call())
+
     def test_malformed_refusals_never_start_a_standalone_launch_on_either_launcher(self):
         overrides = [{"set": {"sessionId": value}} for value in ([], False, 0, "", None, {}, "already-started")]
         overrides += [{"remove": [field]} for field in ("version", "requester", "requestId", "status")]
@@ -380,6 +392,7 @@ class ArcStartTests(ArcStubTestCase):
             ("requester", (False, [], "", "x" * 257)),
             ("reason", (None, False, [], {})),
             ("status", (False, [], {})),
+            ("launchId", ("", 0, None)),
         ) for value in values]
         overrides.append({"set": {"provider": "codex"}})
         for shell in (False, True):
