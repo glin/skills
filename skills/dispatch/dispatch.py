@@ -401,13 +401,11 @@ def try_arc_start(args, cwd, prompt_path, name):
         status = result.get("status")
         if status == "refused":
             requester = result.get("requester")
-            # A dispatch that Arc's delivery refuses carries the launch ID Arc reserved for it.
-            if (set(result).issubset({"version", "requestId", "status", "reason", "requester", "launchId"})
+            if (set(result).issubset({"version", "requestId", "status", "reason", "requester"})
                     and type(result.get("version")) is int and result["version"] == 1
                     and "requester" in result
                     and (requester is None or isinstance(requester, str) and 0 < len(requester) <= 256)
-                    and ("reason" not in result or isinstance(result["reason"], str))
-                    and ("launchId" not in result or isinstance(result["launchId"], str) and result["launchId"])):
+                    and ("reason" not in result or isinstance(result["reason"], str))):
                 reason = result.get("reason", "Arc refused the launch")
                 if claude_refuses:
                     # The owner is in this window, and Arc can refuse a model, effort or setup the caller chose.
