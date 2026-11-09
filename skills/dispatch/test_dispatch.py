@@ -362,6 +362,16 @@ class ArcStartTests(ArcStubTestCase):
                         self.assertEqual(self.value(run, "--model"), "sonnet")
                         self.assertIn("--agent-run=false", run)
 
+    def test_refused_reply_on_stdout_with_exit_zero_ends_owned_claude_with_arcs_reason(self):
+        for shell in (False, True):
+            with self.subTest(shell=shell):
+                self.arc_calls.unlink(missing_ok=True)
+                result = self.launch(["--permission-mode", "acceptEdits"], "refused", shell)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("Arc refused the launch: The requested setup is unavailable. No worker", result.stderr)
+                self.assertEqual(self.verbs(), ["windows", "--help", "start", "start"])
+                self.assertIsNone(self.run_call())
+
     def test_malformed_refusals_never_start_a_standalone_launch_on_either_launcher(self):
         overrides = [{"set": {"sessionId": value}} for value in ([], False, 0, "", None, {}, "already-started")]
         overrides += [{"remove": [field]} for field in ("version", "requester", "requestId", "status")]
