@@ -1,6 +1,8 @@
 """Disposable Git repositories exercise publication, staging and recovery boundaries."""
 
 import importlib.util
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -375,6 +377,224 @@ class CommitOwnedTests(unittest.TestCase):
         self.assertEqual((self.root / "other.md").read_bytes(), b"later foreign working input\n")
         self.assertEqual((self.root / "plan.md").read_bytes(), b"new\n")
         self.assertEqual((other / "keep").read_bytes(), b"foreign recovery")
+
+    def interrupted_receipt(self, prepared, *, release=True):
+        self.write("other.md", b"captured unrelated staging\n")
+        self.git("add", "other.md")
+        lock = self.root / ".git/index.lock"
+        real_replace = os.replace
+        def replace(source, target):
+            if Path(target).name == "receipt.json":
+                output = json.loads(Path(source).read_bytes())
+                if (prepared and output["phase"] == "prepared") or (not prepared and "error" in output):
+                    raise PermissionError("fixture receipt replacement refused")
+            return real_replace(source, target)
+        def contend(event, state):
+            if event == "captured" and not prepared:
+                lock.write_bytes(b"foreign fixture writer")
+        with mock.patch.object(owned.os, "replace", replace):
+            with self.assertRaises((owned.Refusal, PermissionError)):
+                self.run_commit(contend)
+        receipt, state = self.receipt()
+        self.assertEqual(state["phase"], "building")
+        self.assertTrue((receipt.parent / "receipt.tmp").exists())
+        if release:
+            # Only the disposable fixture's writer releases its own exact lock.
+            if prepared:
+                owned.lock_matches(state, incomplete=True).unlink()
+            else:
+                self.assertEqual(lock.read_bytes(), b"foreign fixture writer")
+                lock.unlink()
+        return receipt, state
+
+    def interrupted_args(self, receipt):
+        return ["recover", str(receipt), "--action", "discard-interrupted",
+                "--receipt-sha256", owned.digest(receipt.read_bytes()),
+                "--temporary-sha256", owned.digest((receipt.parent / "receipt.tmp").read_bytes())]
+
+    def interrupted_snapshot(self, receipt):
+        return (self.git("rev-parse", "HEAD"), (self.root / ".git/index").read_bytes(),
+                {p.name: p.read_bytes() for p in self.root.iterdir() if p.is_file()},
+                {p.name: p.read_bytes() for p in receipt.parent.iterdir() if p.is_file()},
+                self.git("for-each-ref", "--format=%(refname) %(objectname)"))
+
+    def refuse_interrupted(self, receipt, reason, args=None):
+        before = self.interrupted_snapshot(receipt)
+        for dry in ([], ["--dry-run"]):
+            error = io.StringIO()
+            with contextlib.redirect_stderr(error):
+                self.assertEqual(owned.main([*(args or self.interrupted_args(receipt)), *dry]), 1)
+            self.assertRegex(error.getvalue(), reason)
+            self.assertEqual(self.interrupted_snapshot(receipt), before)
+
+    def dispose_interrupted(self, prepared):
+        receipt, state = self.interrupted_receipt(prepared)
+        self.foreign_commit(state)
+        self.write("other.md", b"later unrelated staging\n")
+        self.git("add", "other.md")
+        self.write("other.md", b"later working bytes\n")
+        foreign = self.root / ".git/plan-commit-foreign"
+        foreign.mkdir()
+        (foreign / "keep").write_bytes(b"foreign recovery bytes")
+        before = self.interrupted_snapshot(receipt)
+        args = self.interrupted_args(receipt)
+        self.assertEqual(owned.main([*args, "--dry-run"]), 0)
+        self.assertEqual(self.interrupted_snapshot(receipt), before)
+        self.assertEqual(owned.main(args), 0)
+        self.assertFalse(receipt.parent.exists())
+        self.assertNotEqual(self.git("show-ref", "--verify", state["recovery_ref"], check=False).returncode, 0)
+        self.assertEqual(self.git("rev-parse", "HEAD"), before[0])
+        self.assertEqual((self.root / ".git/index").read_bytes(), before[1])
+        self.assertEqual({p.name: p.read_bytes() for p in self.root.iterdir() if p.is_file()}, before[2])
+        self.assertEqual(self.git("show", ":other.md"), "later unrelated staging\n")
+        self.assertEqual((foreign / "keep").read_bytes(), b"foreign recovery bytes")
+
+    def test_interrupted_prepared_receipt_disposes_after_branch_advance(self):
+        self.dispose_interrupted(True)
+
+    def test_interrupted_lock_error_receipt_disposes_after_branch_advance(self):
+        self.dispose_interrupted(False)
+
+    def test_interrupted_discard_refuses_foreign_and_live_locks(self):
+        for prepared in (True, False):
+            with self.subTest(prepared=prepared):
+                if not prepared:
+                    self.setUp()
+                receipt, _ = self.interrupted_receipt(prepared, release=False)
+                lock = self.root / ".git/index.lock"
+                original = lock.read_bytes()
+                self.refuse_interrupted(receipt, "current index lock")
+                self.assertEqual(lock.read_bytes(), original)
+                with lock.open("wb") as writer:
+                    writer.write(b"live foreign writer")
+                    writer.flush()
+                    self.refuse_interrupted(receipt, "current index lock")
+                    self.assertEqual(lock.read_bytes(), b"live foreign writer")
+
+    def test_interrupted_discard_requires_exact_bytes_and_complete_members(self):
+        receipt, _ = self.interrupted_receipt(True)
+        args = self.interrupted_args(receipt)
+        for flag, reason in (("--receipt-sha256", "receipt identity"),
+                             ("--temporary-sha256", "temporary receipt identity")):
+            bad = list(args)
+            bad[bad.index(flag) + 1] = "0" * 64
+            self.refuse_interrupted(receipt, reason, bad)
+        originals = {p.name: p.read_bytes() for p in receipt.parent.iterdir()}
+        for name, data in originals.items():
+            with self.subTest(name=name):
+                path = receipt.parent / name
+                if name == "receipt.json":
+                    path.write_bytes(data + b" ")
+                    self.refuse_interrupted(receipt, "receipt identity", args)
+                elif name == "receipt.tmp":
+                    path.write_bytes(data[:-5])
+                    self.refuse_interrupted(receipt, "interrupted receipt transition")
+                else:
+                    path.write_bytes(data + b"altered")
+                    self.refuse_interrupted(receipt, "Recovery input changed")
+                path.write_bytes(data)
+                path.unlink()
+                if name not in ("receipt.json", "receipt.tmp"):
+                    self.refuse_interrupted(receipt, "Unexpected recovery members")
+                path.write_bytes(data)
+        extra = receipt.parent / "foreign"
+        extra.write_bytes(b"retain")
+        self.refuse_interrupted(receipt, "Unexpected recovery members")
+
+    def test_interrupted_discard_rejects_other_transitions_and_ownership(self):
+        for prepared in (True, False):
+            with self.subTest(prepared=prepared):
+                if not prepared:
+                    self.setUp()
+                receipt, state = self.interrupted_receipt(prepared)
+                temporary = receipt.parent / "receipt.tmp"
+                original = temporary.read_bytes()
+                output = json.loads(original)
+                changes = [{"phase": "published"}, {"error": "arbitrary lock error"},
+                           {"candidate": self.baseline}, {"foreign": "entry"}]
+                if prepared:
+                    changes.extend([{"lock_identity": [1, 2]}, {"lock_digest": state["lock_digest"]}])
+                for update in changes:
+                    temporary.write_bytes((json.dumps(dict(output, **update), sort_keys=True, indent=2) + "\n").encode())
+                    self.refuse_interrupted(receipt, "interrupted receipt transition")
+                temporary.write_bytes(original)
+                mutations = [{"phase": "prepared"}, {"lock_write": False}, {"foreign": "entry"}]
+                if prepared:
+                    mutations.extend([{"lock_identity": None}, {"lock_digest": "f" * 64}])
+                else:
+                    mutations.append({"lock_identity": [1, 2]})
+                for update in mutations:
+                    receipt.write_bytes((json.dumps(dict(state, **update), sort_keys=True, indent=2) + "\n").encode())
+                    self.refuse_interrupted(receipt, "building receipt|receipt fields|recorded lock ownership")
+                receipt.write_bytes((json.dumps(state, sort_keys=True, indent=2) + "\n").encode())
+
+    def test_interrupted_discard_checks_repository_ref_and_candidate(self):
+        receipt, state = self.interrupted_receipt(True)
+        temporary = receipt.parent / "receipt.tmp"
+        output = json.loads(temporary.read_bytes())
+        def write_states(update):
+            for path, value in ((receipt, state), (temporary, output)):
+                path.write_bytes((json.dumps(dict(value, **update), sort_keys=True, indent=2) + "\n").encode())
+        for update, reason in (({"root": str(self.root.parent)}, "not a git repository"),
+                               ({"index": str(self.root / "foreign.index")}, "owned scratch directory"),
+                               ({"ref": "refs/heads/foreign"}, "checked-out branch"),
+                               ({"recovery_ref": "refs/plan-files/recovery/foreign"}, "owned scratch directory"),
+                               ({"candidate": self.baseline}, "published candidate"),
+                               ({"message_hex": b"wrong".hex()}, "message identity"),
+                               ({"baselines": {"plan.md": None}}, "baseline entry")):
+            with self.subTest(update=update):
+                write_states(update)
+                self.refuse_interrupted(receipt, reason)
+        write_states({})
+        self.git("update-ref", state["recovery_ref"], self.baseline, state["candidate"])
+        self.refuse_interrupted(receipt, "recovery ref changed")
+        self.git("update-ref", state["recovery_ref"], state["candidate"], self.baseline)
+        foreign = "refs/tags/foreign-candidate"
+        self.git("update-ref", foreign, state["candidate"])
+        self.git("symbolic-ref", state["recovery_ref"], foreign)
+        self.refuse_interrupted(receipt, "symbolic recovery ref")
+        self.assertEqual(self.git("rev-parse", foreign).strip(), state["candidate"])
+
+    def test_interrupted_discard_checks_captured_entries_including_unrelated(self):
+        receipt, state = self.interrupted_receipt(True)
+        temporary = receipt.parent / "receipt.tmp"
+        output = json.loads(temporary.read_bytes())
+        originals = {name: (receipt.parent / name).read_bytes()
+                     for name in ("candidate.index", "shared.index", "prepared.index")}
+        blob = self.git("hash-object", "-w", "--stdin", data=b"wrong retained entry\n").strip()
+        for name, path, reason in (("candidate.index", "other.md", "candidate index"),
+                                   ("shared.index", "plan.md", "baseline entry"),
+                                   ("prepared.index", "plan.md", "prepared entry"),
+                                   ("prepared.index", "other.md", "unrelated captured")):
+            with self.subTest(name=name, path=path):
+                for item, data in originals.items():
+                    (receipt.parent / item).write_bytes(data)
+                self.git("update-index", "--cacheinfo", "100644", blob, path, index=receipt.parent / name)
+                members = dict(state["members"], **{name: owned.digest((receipt.parent / name).read_bytes())})
+                for target, value in ((receipt, state), (temporary, output)):
+                    changed = dict(value, members=members)
+                    if target == temporary:
+                        changed["lock_digest"] = members["prepared.index"]
+                    target.write_bytes((json.dumps(changed, sort_keys=True, indent=2) + "\n").encode())
+                self.refuse_interrupted(receipt, reason)
+
+    def test_interrupted_discard_refuses_publication_and_rechecks_before_deletion(self):
+        receipt, state = self.interrupted_receipt(False)
+        for ref in ("refs/heads/published", "refs/tags/published", "refs/remotes/origin/published"):
+            self.git("update-ref", ref, state["candidate"])
+            self.refuse_interrupted(receipt, "published candidate")
+            self.git("update-ref", "-d", ref, state["candidate"])
+        real = owned.verify_candidate
+        def publish(folder, value, **kwargs):
+            real(folder, value, **kwargs)
+            self.git("update-ref", "refs/heads/published", state["candidate"])
+        before = {p.name: p.read_bytes() for p in receipt.parent.iterdir()}
+        error = io.StringIO()
+        with mock.patch.object(owned, "verify_candidate", publish), contextlib.redirect_stderr(error):
+            self.assertEqual(owned.main(self.interrupted_args(receipt)), 1)
+        self.assertIn("published candidate", error.getvalue())
+        self.assertEqual({p.name: p.read_bytes() for p in receipt.parent.iterdir()}, before)
+        self.assertEqual(self.git("rev-parse", state["recovery_ref"]).strip(), state["candidate"])
 
     def test_discard_prepared_refuses_current_locks_interrupted_output_and_publication(self):
         receipt, state = self.failed("before_publish")

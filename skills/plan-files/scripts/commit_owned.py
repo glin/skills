@@ -7,6 +7,7 @@ See references/commit-owned.md for the admission and recovery contracts.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -104,7 +105,7 @@ def remember(folder, state, name, data):
     state["members"][name] = digest(data)
 
 
-def inventory(folder, state, *, partial=False):
+def inventory(folder, state, *, partial=False, temporary=None):
     no_links(folder)
     allowed = {"message", "candidate.index", "shared.index", "prepared.index"} | {
         f"input-{number}" for number in range(len(state["baselines"]))}
@@ -123,6 +124,8 @@ def inventory(folder, state, *, partial=False):
             if phase == "prepared" and "prepared.index" in state["members"]:
                 choice["lock_digest"] = state["members"]["prepared.index"]
             choices.append((json.dumps(choice, sort_keys=True, indent=2) + "\n").encode())
+        if temporary is not None:
+            choices = [temporary]
         if (folder / "receipt.tmp").read_bytes() not in choices:
             raise Refusal("Unrecognized interrupted receipt output")
         actual.remove("receipt.tmp")
@@ -388,11 +391,52 @@ def finish_index(folder, state):
     save(folder, state)
 
 
-def discard_unpublished(receipt, state, receipt_sha256, *, dry_run=False, prepared=False):
+def interrupted_discard_state(folder, state, temporary_sha256):
+    """Recognize only complete output from two unpublished failure boundaries."""
+    temporary = folder / "receipt.tmp"
+    regular(temporary)
+    data = temporary.read_bytes()
+    if not temporary_sha256 or digest(data) != temporary_sha256:
+        raise Refusal("The admitted temporary receipt identity changed")
+    if state["phase"] != "building" or "error" in state or "rollback_from" in state:
+        raise Refusal("Interrupted discard requires an unchanged building receipt")
+    required = {"message", "candidate.index"} | {
+        f"input-{number}" for number in range(len(state["baselines"]))}
+    keys = {"root", "ref", "baseline", "index", "recovery_ref", "baselines", "outputs",
+            "members", "phase", "message_hex", "candidate"}
+    captured = {"shared.index", "prepared.index"}
+    prepared = set(state["members"]) == required | captured
+    if set(state) != keys | ({"lock_identity", "lock_digest", "lock_write", "index_mode"} if prepared else set()):
+        raise Refusal("Unrecognized interrupted receipt fields")
+    choice = dict(state)
+    if prepared:
+        identity = state.get("lock_identity")
+        if (not isinstance(identity, list) or len(identity) != 2 or
+                any(type(value) is not int or value < 0 for value in identity) or
+                state.get("lock_write") is not True or
+                state.get("lock_digest") != digest(b"") or
+                type(state.get("index_mode")) is not int):
+            raise Refusal("Interrupted preparation requires recorded lock ownership")
+        choice.update(phase="prepared", lock_digest=state["members"]["prepared.index"])
+    else:
+        if (set(state["members"]) != required or
+                any(key in state for key in ("lock_identity", "lock_digest", "lock_write", "index_mode"))):
+            raise Refusal("Interrupted contention requires an unprepared transaction")
+        choice["error"] = str(FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), state["index"] + ".lock"))
+    if data != (json.dumps(choice, sort_keys=True, indent=2) + "\n").encode():
+        raise Refusal("Unrecognized interrupted receipt transition")
+    return prepared, data
+
+
+def discard_unpublished(receipt, state, receipt_sha256, *, dry_run=False, prepared=False,
+                        interrupted=False, temporary_sha256=None):
     folder = receipt.parent
     if not receipt_sha256 or digest(receipt.read_bytes()) != receipt_sha256:
         raise Refusal("The admitted receipt identity changed")
-    if prepared:
+    temporary = None
+    if interrupted:
+        prepared, temporary = interrupted_discard_state(folder, state, temporary_sha256)
+    elif prepared:
         if (state["phase"] != "prepared" or "lock_identity" in state or
                 not {"shared.index", "prepared.index"} <= set(state["members"]) or
                 state.get("lock_write") is not True or
@@ -409,17 +453,35 @@ def discard_unpublished(receipt, state, receipt_sha256, *, dry_run=False, prepar
     if (Path(state["index"]).resolve() != index or folder.parent != index.parent or
             state["recovery_ref"] != "refs/plan-files/recovery/" + folder.name):
         raise Refusal("The receipt does not name its repository recovery directory")
-    if prepared and (os.path.lexists(str(index) + ".lock") or
-                     os.path.lexists(folder / "receipt.tmp")):
+    if interrupted and os.path.lexists(str(index) + ".lock"):
+        raise Refusal("A current index lock blocks interrupted discard")
+    if prepared and not interrupted and (os.path.lexists(str(index) + ".lock") or
+                                         os.path.lexists(folder / "receipt.tmp")):
         raise Refusal("A current index lock or interrupted receipt blocks prepared discard")
     if git(root, "symbolic-ref", "-q", state["recovery_ref"], check=False).returncode == 0:
         raise Refusal("A symbolic recovery ref requires explicit resolution")
     if not state["ref"].startswith("refs/heads/"):
         raise Refusal("The receipt does not name an admitted branch")
+    if interrupted:
+        git(root, "check-ref-format", state["ref"])
+        if text(root, "symbolic-ref", "HEAD") != state["ref"]:
+            raise Refusal("The checked-out branch changed")
+        published = text(root, "for-each-ref", "--contains", state["candidate"], "--format=%(refname)").splitlines()
+        if set(published) - {state["recovery_ref"]}:
+            raise Refusal("A published candidate requires completion or rollback")
     if text(root, "for-each-ref", "--contains", state["candidate"], "--format=%(refname)", "refs/heads/"):
         raise Refusal("A published candidate requires completion or rollback")
-    inventory(folder, state)
+    inventory(folder, state, temporary=temporary)
     verify_candidate(folder, state)
+    if interrupted:
+        baseline = tree_entries(root, state["baseline"])
+        if not state["baselines"] or set(state["baselines"]) != set(state["outputs"]):
+            raise Refusal("The admitted owned paths changed")
+        for path, expected in state["baselines"].items():
+            if baseline.get(path) != expected:
+                raise Refusal(f"A captured baseline entry differs: {path}")
+        if entries(root, folder / "candidate.index") != tree_entries(root, state["candidate"]):
+            raise Refusal("The captured candidate index changed")
     if prepared:
         before = entries(root, folder / "shared.index")
         after = entries(root, folder / "prepared.index")
@@ -436,9 +498,14 @@ def discard_unpublished(receipt, state, receipt_sha256, *, dry_run=False, prepar
         raise Refusal("The admitted receipt identity changed")
     if dry_run:
         return
+    if interrupted:
+        discard_unpublished(receipt, state, receipt_sha256, dry_run=True,
+                            interrupted=True, temporary_sha256=temporary_sha256)
     if prepared and os.path.lexists(str(index) + ".lock"):
         raise Refusal("A current index lock blocks prepared discard")
     git(root, "update-ref", "--no-deref", "-d", state["recovery_ref"], state["candidate"])
+    if interrupted:
+        (folder / "receipt.tmp").unlink()
     for name, expected in state["members"].items():
         path = folder / name
         regular(path)
@@ -452,7 +519,7 @@ def discard_unpublished(receipt, state, receipt_sha256, *, dry_run=False, prepar
     folder.rmdir()
 
 
-def recover(receipt, action="complete", *, receipt_sha256=None, dry_run=False):
+def recover(receipt, action="complete", *, receipt_sha256=None, temporary_sha256=None, dry_run=False):
     receipt = Path(receipt).absolute()
     regular(receipt)
     no_links(receipt.parent)
@@ -462,9 +529,12 @@ def recover(receipt, action="complete", *, receipt_sha256=None, dry_run=False):
     expected = Path(state["index"]).parent / state["recovery_ref"].rsplit("/", 1)[1]
     if folder != expected or receipt.name != "receipt.json" or not folder.name.startswith("plan-commit-"):
         raise Refusal("The receipt does not name its owned scratch directory")
-    if action in ("discard", "discard-prepared"):
+    if temporary_sha256 is not None and action != "discard-interrupted":
+        raise Refusal("Temporary receipt admission applies only to interrupted discard")
+    if action in ("discard", "discard-prepared", "discard-interrupted"):
         discard_unpublished(receipt, state, receipt_sha256, dry_run=dry_run,
-                            prepared=action == "discard-prepared")
+                            prepared=action == "discard-prepared", interrupted=action == "discard-interrupted",
+                            temporary_sha256=temporary_sha256)
         return
     if receipt_sha256 is not None or dry_run:
         raise Refusal("Receipt admission and dry run apply only to discard actions")
@@ -534,15 +604,17 @@ def main(argv=None):
                         metavar=("PATH", "SHA256", "BASELINE_BLOB", "BASELINE_MODE", "MODE"))
     resume = commands.add_parser("recover")
     resume.add_argument("receipt")
-    resume.add_argument("--action", choices=("complete", "rollback", "discard", "discard-prepared"), default="complete")
+    resume.add_argument("--action", choices=("complete", "rollback", "discard", "discard-prepared", "discard-interrupted"), default="complete")
     resume.add_argument("--receipt-sha256")
+    resume.add_argument("--temporary-sha256")
     resume.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.operation == "commit":
             print(commit(args.repo, args.ref, args.baseline, args.file, Path(args.message).read_bytes()))
         else:
-            recover(args.receipt, args.action, receipt_sha256=args.receipt_sha256, dry_run=args.dry_run)
+            recover(args.receipt, args.action, receipt_sha256=args.receipt_sha256,
+                    temporary_sha256=args.temporary_sha256, dry_run=args.dry_run)
         return 0
     except (OSError, Refusal, ValueError) as error:
         print(error, file=sys.stderr)

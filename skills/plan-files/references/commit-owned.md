@@ -67,6 +67,21 @@ python3 <skill>/scripts/commit_owned.py recover <receipt-path> --action discard-
 
 Prepared discard requires a `prepared` receipt with captured shared and prepared indexes, matching recorded lock bytes, and no recorded lock ownership. A current index lock or interrupted receipt output blocks it. The captured shared entries must match admitted baselines. The prepared entries must match candidate outputs and preserve unrelated entries. Current staging can differ from both captures. This action never writes current staging or branch tips. It applies the same receipt, member, candidate, and recovery-ref checks as ordinary discard. It refuses published candidates and retains partial deletion for explicit inspection. It never creates an index lock or repairs a receipt.
 
+## Discard an exact interrupted receipt write
+
+Use this separate action only for an unpublished transaction with a complete, recognized temporary receipt. Admit both files by their exact SHA256 values:
+
+```bash
+python3 <skill>/scripts/commit_owned.py recover <receipt-path> --action discard-interrupted --receipt-sha256 <receipt-sha256> --temporary-sha256 <temporary-sha256> --dry-run
+python3 <skill>/scripts/commit_owned.py recover <receipt-path> --action discard-interrupted --receipt-sha256 <receipt-sha256> --temporary-sha256 <temporary-sha256>
+```
+
+The helper accepts exactly two output shapes. A `building` receipt with captured indexes and recorded lock ownership requires its complete `prepared` transition with the prepared index digest. A `building` receipt without captured indexes or lock metadata requires an otherwise identical temporary receipt with the exact lock-contention error. Error text alone grants no ownership.
+
+Any current index lock blocks this action. Never remove a lock to make disposal pass. The current branch must match the admitted branch. No branch, tag, or other ref except the scoped recovery ref can contain the candidate. The helper checks all retained member bytes, repository identity, candidate parent, message, paths, blobs, candidate index, and captured index entries. Prepared entries must preserve unrelated captured staging. Both receipt files must remain unchanged through validation. A different transition, unexpected member, changed input, or partial deletion requires explicit resolution and retains remaining files.
+
+Dry run performs every check without writes. Disposal removes only the checked recovery ref and complete recovery directory. It never publishes the candidate, rewrites a receipt, replaces staging, changes branch tips, or clears a lock. Current staging and working files can differ from the captured state and remain untouched.
+
 ## Why the helper stays private
 
 The caller commits complete files in a shared embedded plans repository. The plan-path migration has its own journal and recovery contract. Sharing their transaction code would couple those contracts without another compatible producer. This helper therefore owns only this caller's temporary indexes, captured inputs and message.
