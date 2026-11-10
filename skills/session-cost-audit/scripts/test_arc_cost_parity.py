@@ -469,6 +469,19 @@ class ArcResolverTest(unittest.TestCase):
         self.assertEqual(error.getvalue(), "No transcript found.\n")
 
 
+FABLE_52_CASES = (("direct", "parent", None, 0.014), ("bedrock regional", "msg_bdrk_fable52", None, 0.0154),
+                  ("bedrock global", "msg_bdrk_fable52", "global.anthropic.claude-fable-5-2", 0.014))
+
+def fable_52_lines(message_id, profile):
+    usage = {"input_tokens": 1000, "output_tokens": 100, "cache_read_input_tokens": 10000}
+    lines = []
+    if profile:
+        lines.append({"type": "attachment", "uuid": "attach", "timestamp": "2026-11-10T00:00:00Z", "sessionId": "session",
+                      "attachment": {"type": "model", "identity": {"modelId": profile}}})
+    lines.append({"type": "assistant", "timestamp": "2026-11-10T00:00:01Z", "sessionId": "session",
+                  "message": {"id": message_id, "model": "claude-fable-5-2", "content": [], "usage": usage}})
+    return chr(10).join(json.dumps(line) for line in lines) + chr(10)
+
 @unittest.skipUnless(os.environ.get("ARC_REPO"), "Arc integration requires a configured checkout")
 class ArcFixtureTest(unittest.TestCase):
     def test_real_claude_fixture_uses_arc_parent_children_and_window(self) -> None:
@@ -499,6 +512,20 @@ class ArcFixtureTest(unittest.TestCase):
                     self.assertEqual(report["combined"]["costUsd"], 0.015)
                     self.assertEqual(report["parent"]["modelCosts"][0]["model"], "claude-opus-5")
                     self.assertEqual(report["window"]["until"], "2026-10-02T00:00:02.000Z")
+
+    def test_fable_5_2_direct_and_bedrock_prices(self) -> None:
+        for label, message_id, profile, expected in FABLE_52_CASES:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as directory:
+                projects = Path(directory) / "projects"
+                file = projects / "sample" / "session.jsonl"
+                file.parent.mkdir(parents=True)
+                file.write_text(fable_52_lines(message_id, profile), encoding="utf-8")
+                result = subprocess.run([sys.executable, str(SCRIPT), str(file), "--projects", str(projects), "--by-model"],
+                                        capture_output=True, text=True, encoding="utf-8", env={**os.environ, "ARC_STATUS": ""})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertAlmostEqual(report["parent"]["costUsd"], expected, places=6)
+                self.assertEqual(report["parent"]["modelCosts"][0]["model"], "claude-fable-5-2")
 
 
 class DefaultRepoTest(unittest.TestCase):

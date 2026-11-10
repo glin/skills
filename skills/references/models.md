@@ -9,7 +9,7 @@ The single source for the model shorthands used by `consult`, `review`, `delegat
 | (none/blank) | `review`: the rule set's default reviewers, or one reviewer on the current model when it names none. `consult`: the current model, run twice in parallel. |
 | `opus` | Claude Opus 5.5 |
 | `sonnet` | Claude Sonnet 5.5 |
-| `fable` | Claude Fable 5.1 |
+| `fable` | Claude Fable 5.2 |
 | `haiku` | Claude Haiku 5.5 |
 | `sol` | GPT-6.1 Sol |
 | `terra` | GPT-6.1 Terra |

@@ -21,7 +21,7 @@ Count a tick in model requests. A tick whose only tool call is the wakeup is two
 | --- | ---: | ---: | ---: |
 | Sonnet 5, Opus 5 | 0.05 | 9 | 6 |
 | Opus 5.5 | 0.025 | 19 | 13 |
-| Fable 5.1 | 0.0125 | 39 | 26 |
+| Fable 5.1, Fable 5.2 | 0.0125 | 39 | 26 |
 
 Use the 0.05 row when the model is not in the table. At one tick per 55 minutes, six ticks cover 5.5 hours. Run the loop only while the ticks the whole wait needs stay under the row's count for this tick's request count. Past it, let the cache expire. End the session only when no worker reports to it.
 
