@@ -501,8 +501,13 @@ def discard_unpublished(receipt, state, receipt_sha256, *, dry_run=False, prepar
     if interrupted:
         discard_unpublished(receipt, state, receipt_sha256, dry_run=True,
                             interrupted=True, temporary_sha256=temporary_sha256)
-    if prepared and os.path.lexists(str(index) + ".lock"):
-        raise Refusal("A current index lock blocks prepared discard")
+    if interrupted:
+        temporary = folder / "receipt.tmp"
+        regular(temporary)
+        if digest(temporary.read_bytes()) != temporary_sha256:
+            raise Refusal("The admitted temporary receipt identity changed")
+    if (prepared or interrupted) and os.path.lexists(str(index) + ".lock"):
+        raise Refusal("A current index lock blocks discard")
     git(root, "update-ref", "--no-deref", "-d", state["recovery_ref"], state["candidate"])
     if interrupted:
         (folder / "receipt.tmp").unlink()

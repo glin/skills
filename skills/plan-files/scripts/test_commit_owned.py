@@ -596,6 +596,71 @@ class CommitOwnedTests(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in receipt.parent.iterdir()}, before)
         self.assertEqual(self.git("rev-parse", state["recovery_ref"]).strip(), state["candidate"])
 
+    def test_interrupted_discard_retains_temporary_changed_during_final_validation(self):
+        for prepared in (True, False):
+            for kind in ("bytes", "directory"):
+                with self.subTest(prepared=prepared, kind=kind):
+                    self.setUp()
+                    receipt, _ = self.interrupted_receipt(prepared)
+                    args = self.interrupted_args(receipt)
+                    temporary = receipt.parent / "receipt.tmp"
+                    before = self.interrupted_snapshot(receipt)
+                    changed = temporary.read_bytes() + b"changed"
+                    real = owned.verify_candidate
+                    calls = 0
+                    def mutate(folder, value, **kwargs):
+                        nonlocal calls
+                        real(folder, value, **kwargs)
+                        calls += 1
+                        if calls == 2:
+                            if kind == "bytes":
+                                temporary.write_bytes(changed)
+                            else:
+                                temporary.unlink()
+                                temporary.mkdir()
+                                (temporary / "keep").write_bytes(changed)
+                    error = io.StringIO()
+                    with mock.patch.object(owned, "verify_candidate", mutate), contextlib.redirect_stderr(error):
+                        result = owned.main(args)
+                    self.assertEqual(calls, 2)
+                    after = self.interrupted_snapshot(receipt)
+                    members = dict(before[3])
+                    if kind == "bytes":
+                        members["receipt.tmp"] = changed
+                        self.assertIn("temporary receipt identity changed", error.getvalue())
+                    else:
+                        members.pop("receipt.tmp")
+                        self.assertTrue(temporary.is_dir())
+                        self.assertEqual((temporary / "keep").read_bytes(), changed)
+                        self.assertIn("Expected an ordinary file", error.getvalue())
+                    self.assertEqual(after, (*before[:3], members, before[4]))
+                    self.assertEqual(result, 1)
+
+    def test_interrupted_discard_retains_inputs_when_lock_appears_during_final_validation(self):
+        for prepared in (True, False):
+            with self.subTest(prepared=prepared):
+                self.setUp()
+                receipt, _ = self.interrupted_receipt(prepared)
+                args = self.interrupted_args(receipt)
+                before = self.interrupted_snapshot(receipt)
+                lock = self.root / ".git/index.lock"
+                real = owned.verify_candidate
+                calls = 0
+                def contend(folder, value, **kwargs):
+                    nonlocal calls
+                    real(folder, value, **kwargs)
+                    calls += 1
+                    if calls == 2:
+                        lock.write_bytes(b"live foreign writer")
+                error = io.StringIO()
+                with mock.patch.object(owned, "verify_candidate", contend), contextlib.redirect_stderr(error):
+                    result = owned.main(args)
+                self.assertEqual(calls, 2)
+                self.assertEqual(lock.read_bytes(), b"live foreign writer")
+                self.assertEqual(self.interrupted_snapshot(receipt), before)
+                self.assertEqual(result, 1)
+                self.assertIn("current index lock", error.getvalue())
+
     def test_discard_prepared_refuses_current_locks_interrupted_output_and_publication(self):
         receipt, state = self.failed("before_publish")
         sha = owned.digest(receipt.read_bytes())
