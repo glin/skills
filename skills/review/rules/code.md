@@ -49,6 +49,8 @@ For an immutable candidate, read its content with `git show <candidate>:<path>` 
 
 Also run a bounded beyond-diff sweep: for each shared symbol (field, serialized format, checksum, constant) the diff reads or writes, grep its other writers and readers and confirm they agree on source and shape. This is scoped to the symbols the diff touches, not a whole-repo review, so it stays cheap. It is what catches divergent-source-of-truth drift, where the conflicting code is a file the diff never opened.
 
+**Report repeated defects together.** When you find a defect on a changed line, search every changed file for the same defect. Count only added or modified lines. Report each such line as its own finding, with its own location and quote. Give every one the same class name, such as `[class: unchecked null on session.label]`. Criteria 8, 10 and 11 keep their own searches and reporting rules.
+
 Only flag issues introduced by the changes. Before reporting any finding, verify the problematic code appears in the `git diff` output (added or modified lines). If code was not changed in this diff, it is out of scope - even if you discover a real bug while reading surrounding context. You can mention pre-existing issues in unchanged code as INFO at most, clearly labeled "[pre-existing]", but never WARNING or CRITICAL.
 
 Do not flag untracked files unless they appear in the staged changes. Do not assume which files the author intends to commit.
