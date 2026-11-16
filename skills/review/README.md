@@ -61,7 +61,7 @@ A report that merges severity and confidence presents a high-impact guess as an 
 
 Agents add fallbacks for values their producer never emits, and tests that fake those values hide the dead code. Tracing the producer separates such a fallback from a defense at a real input or version boundary. Reviewers otherwise stop at a lenient client parser or a layer behind a filter and call the fallback reachable. Each kept site needs cited producer code or a named boundary input, so keeping it costs the same trace as removing it. Reporting every site stops a fix that removes one copy.
 
-A finding that cites one line of a repeated defect gets a fix for that line only. The re-review then finds the next site as a new finding, which adds a round and counts against convergence. One finding per site, under a shared class name, lets one fix cover every site.
+The code rules do not ask a reviewer to report every site of a repeated defect under one class name. A replay of this review on 34 Arc commits with known defects ran three models three times each, with and without that rule. The rule gave no recall gain for any model. No model found a site of the four regressions that repeat one defect across lines, so the replay could not test the rule's purpose. Add the rule again only when a case set with such regressions shows a gain.
 
 In an interactive review the author decides what matters. A finding the reviewer drops in silence takes that choice away.
 
