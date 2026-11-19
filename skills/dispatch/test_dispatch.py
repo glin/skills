@@ -1090,7 +1090,7 @@ class ModelNameTests(unittest.TestCase):
             with self.subTest(shorthand=shorthand):
                 self.assertEqual(self.resolve(shorthand), model)
 
-    def test_explicit_older_ids_and_versioned_aliases_keep_their_version(self):
+    def test_explicit_older_ids_keep_their_version(self):
         for model in ("gpt-6.1-sol", "gpt-6.1-astra", "gpt-6-astra", "gpt-5.6-terra"):
             with self.subTest(model=model):
                 self.assertEqual(self.resolve(model), model)

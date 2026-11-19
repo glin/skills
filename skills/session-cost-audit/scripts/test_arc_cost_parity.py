@@ -528,23 +528,27 @@ class ArcFixtureTest(unittest.TestCase):
                 self.assertEqual(report["parent"]["modelCosts"][0]["model"], "claude-fable-5-2")
 
     def test_codex_6_2_direct_and_bedrock_prices(self) -> None:
-        from test_transcript_usage import CODEX_62_CASES, CODEX_62_UNTIL, write_codex_62_rollout
+        fixture_path = Path(__file__).with_name("test_transcript_usage.py")
+        spec = importlib.util.spec_from_file_location("test_transcript_usage", fixture_path)
+        assert spec and spec.loader
+        fixtures = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fixtures)
 
-        for label, model, provider, tier, input_tokens, expected in CODEX_62_CASES:
+        for label, model, provider, tier, input_tokens, expected in fixtures.CODEX_62_CASES:
             with self.subTest(case=label), tempfile.TemporaryDirectory() as directory:
                 projects = Path(directory, "projects")
                 codex = Path(directory, "codex")
                 projects.mkdir()
                 codex.mkdir()
-                file = write_codex_62_rollout(codex, model, provider, tier, input_tokens)
+                file = fixtures.write_codex_62_rollout(codex, model, provider, tier, input_tokens)
                 result = subprocess.run(
                     [sys.executable, str(SCRIPT), str(file), "--projects", str(projects),
-                     "--codex-sessions", str(codex), "--by-model", "--until", CODEX_62_UNTIL],
+                     "--codex-sessions", str(codex), "--by-model", "--until", fixtures.CODEX_62_UNTIL],
                     capture_output=True, text=True, encoding="utf-8", env={**os.environ, "ARC_STATUS": ""},
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 report = json.loads(result.stdout)
-                self.assertEqual(report["window"]["until"], CODEX_62_UNTIL.replace("Z", ".000Z"))
+                self.assertEqual(report["window"]["until"], fixtures.CODEX_62_UNTIL.replace("Z", ".000Z"))
                 row, = report["parent"]["modelCosts"]
                 self.assertEqual(row["model"], model)
                 self.assertEqual(row["requests"], 1)
