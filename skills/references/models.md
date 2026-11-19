@@ -11,14 +11,14 @@ The single source for the model shorthands used by `consult`, `review`, `delegat
 | `sonnet` | Claude Sonnet 5.5 |
 | `fable` | Claude Fable 5.2 |
 | `haiku` | Claude Haiku 5.5 |
-| `sol` | GPT-6.1 Sol |
+| `sol` | GPT-6.2 Sol |
 | `terra` | GPT-6.1 Terra |
-| `astra` | GPT-6 Astra |
+| `astra` | GPT-6.2 Astra |
 | `luna` | GPT-6 Luna |
 | `gemini` | Gemini 3.1 Pro |
 | `flash` | Gemini 3.5 Flash |
 
-`haiku` selects `claude-haiku-5-5`. Pass this explicit ID to Claude native children. `dispatch.py` and `arc run` expand the shorthand. `sonnet` passes through to the Claude CLI's own alias, and an explicit `claude-sonnet-5` ID still selects Sonnet 5. `sol` selects `gpt-6.1-sol`. `luna` selects `gpt-6-luna`. `astra` selects `gpt-6-astra`. `terra` selects `gpt-6.1-terra`. GPT-6 Luna serves small reviews that do not need a deep review.
+`haiku` selects `claude-haiku-5-5`. Pass this explicit ID to Claude native children. `dispatch.py` and `arc run` expand the shorthand. `sonnet` passes through to the Claude CLI's own alias, and an explicit `claude-sonnet-5` ID still selects Sonnet 5. `sol` selects `gpt-6.2-sol`. `luna` selects `gpt-6-luna`. `astra` selects `gpt-6.2-astra`. `terra` selects `gpt-6.1-terra`. GPT-6 Luna serves small reviews that do not need a deep review.
 
 Explicit IDs retain their version. [model-providers.md](model-providers.md) owns provider-qualified IDs, availability checks, native inheritance, and dispatch selection.
 

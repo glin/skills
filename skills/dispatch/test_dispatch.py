@@ -219,7 +219,7 @@ class ServiceTierTests(ArcStubTestCase):
                     self.assertEqual(start.count("--service-tier"), int(tier is not None))
                     if tier is not None:
                         self.assertEqual(self.value(start, "--service-tier"), tier)
-                    self.assertEqual(self.value(start, "--model"), "gpt-6.1-sol")
+                    self.assertEqual(self.value(start, "--model"), "gpt-6.2-sol")
                     self.assertEqual(self.value(start, "--effort"), "high")
                     self.assertEqual(self.value(start, "--permissions"), "never")
                     self.assertIn('"owned":true', result.stdout.splitlines()[-1])
@@ -434,12 +434,12 @@ class ArcStartTests(ArcStubTestCase):
         for shell in (False, True):
             with self.subTest(shell=shell):
                 self.arc_calls.unlink(missing_ok=True)
-                result = self.launch(["--runner", "codex", "--full-access", "--model", "sol"], shell=shell)
+                result = self.launch(["--runner", "codex", "--full-access", "--model", "astra"], shell=shell)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.verbs(), ["windows", "--help", "start", "start"])
                 start = self.calls()[-1]
                 self.assertEqual(self.value(start, "--permissions"), "never")
-                self.assertEqual(self.value(start, "--model"), "gpt-6.1-sol")
+                self.assertEqual(self.value(start, "--model"), "gpt-6.2-astra")
                 self.assertIn('"owned":true', result.stdout.splitlines()[-1])
                 self.assertIsNone(self.run_call())
 
@@ -490,7 +490,7 @@ class ArcStartTests(ArcStubTestCase):
                     self.assertIn("mode: Arc session", result.stdout)
                     self.assertEqual(self.verbs(), ["windows", "--help", "start", "start"])
                     start = self.calls()[-1]
-                    for flag, expected in (("--name", name), ("--model", "gpt-6.1-sol"),
+                    for flag, expected in (("--name", name), ("--model", "gpt-6.2-sol"),
                                            ("--effort", "high"), ("start", "codex"), ("--service-tier", "fast"),
                                            ("--permissions", "never"), ("--prompt-file", str(self.prompt_path))):
                         self.assertEqual(self.value(start, flag), expected)
@@ -504,6 +504,7 @@ class ArcStartTests(ArcStubTestCase):
                     run = self.run_call()
                     self.assertEqual(self.value(run, "--service-tier"), "fast")
                     self.assertEqual(self.value(run, "--name"), name)
+                    self.assertEqual(self.value(run, "--model"), "gpt-6.1-sol")
                     self.assertIn("--read-only", run)
                     self.assertNotIn("--permissions", run)
 
@@ -1084,9 +1085,15 @@ class ModelNameTests(unittest.TestCase):
                 return dispatch.resolve_codex_model(model)
 
     def test_codex_shorthands_reach_arc_start_as_full_ids(self):
-        for shorthand, model in (("sol", "gpt-6.1-sol"), ("terra", "gpt-6.1-terra"), ("gpt-5.6-terra", "gpt-5.6-terra"), ("luna", "gpt-6-luna"),
-                                 ("gpt-6.1-sol", "gpt-6.1-sol")):
-            self.assertEqual(self.resolve(shorthand), model)
+        for shorthand, model in (("sol", "gpt-6.2-sol"), ("astra", "gpt-6.2-astra"),
+                                 ("terra", "gpt-6.1-terra"), ("luna", "gpt-6-luna")):
+            with self.subTest(shorthand=shorthand):
+                self.assertEqual(self.resolve(shorthand), model)
+
+    def test_explicit_older_ids_and_versioned_aliases_keep_their_version(self):
+        for model in ("gpt-6.1-sol", "gpt-6.1-astra", "gpt-6-astra", "gpt-5.6-terra"):
+            with self.subTest(model=model):
+                self.assertEqual(self.resolve(model), model)
 
     def test_shared_model_reference_matches_dispatch_shorthands(self):
         reference = (SKILL_DIR.parent / "references" / "models.md").read_text(encoding="utf-8")
@@ -1100,12 +1107,18 @@ class ModelNameTests(unittest.TestCase):
         launch_policy = (Path(os.environ["ARC_REPO"]) / "extension/src/launchpolicy.ts").read_text(encoding="utf-8")
         table = re.search(r"codexModelShorthands[^=]*=\s*\{([^}]*)\}", launch_policy, re.DOTALL)
         self.assertIsNotNone(table, "Arc shorthand table not found")
-        for shorthand, model in dispatch.CODEX_MODEL_SHORTHANDS.items():
+        expected = {**dispatch.CODEX_MODEL_SHORTHANDS, "sol6": "gpt-6-sol", "luna6": "gpt-6-luna"}
+        for shorthand, model in expected.items():
             self.assertRegex(table.group(1), rf"(?m)^\s*{re.escape(shorthand)}:\s*['\"]{re.escape(model)}['\"]\s*,")
 
     def test_bedrock_takes_the_openai_prefix_from_the_top_level_table_only(self):
-        self.assertEqual(self.resolve("sol", 'model_provider = "amazon-bedrock"\n'), "openai.gpt-6.1-sol")
-        self.assertEqual(self.resolve("sol", '[model_providers.x]\nmodel_provider = "amazon-bedrock"\n'), "gpt-6.1-sol")
+        bedrock = 'model_provider = "amazon-bedrock"\n'
+        for model, expected in (("sol", "openai.gpt-6.2-sol"), ("astra", "openai.gpt-6.2-astra"),
+                                ("gpt-6.1-sol", "openai.gpt-6.1-sol"), ("gpt-6-astra", "openai.gpt-6-astra"),
+                                ("global.openai.gpt-6-astra", "global.openai.gpt-6-astra")):
+            with self.subTest(model=model):
+                self.assertEqual(self.resolve(model, bedrock), expected)
+        self.assertEqual(self.resolve("sol", "[model_providers.x]\n" + bedrock), "gpt-6.2-sol")
 
 
 class DefaultLogTests(unittest.TestCase):

@@ -38,10 +38,10 @@ from pathlib import Path
 # that route. arc run resolves the same table itself, and a resolved id passes through
 # it unchanged. Amazon Bedrock uses an "openai." prefix for these models.
 CODEX_MODEL_SHORTHANDS = {
-    "sol": "gpt-6.1-sol",
+    "sol": "gpt-6.2-sol",
     "terra": "gpt-6.1-terra",
     "luna": "gpt-6-luna",
-    "astra": "gpt-6-astra",
+    "astra": "gpt-6.2-astra",
 }
 BEDROCK_PROVIDER = "amazon-bedrock"
 BEDROCK_OPENAI_PREFIX = "openai."

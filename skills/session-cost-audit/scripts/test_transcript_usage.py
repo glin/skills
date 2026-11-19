@@ -23,6 +23,50 @@ def fable_52_lines(message_id, profile):
                   "message": {"id": message_id, "model": "claude-fable-5-2", "content": [], "usage": usage}})
     return chr(10).join(json.dumps(line) for line in lines) + chr(10)
 
+
+# Each request reads 100K cache tokens, writes 20K, and produces 10K output tokens.
+CODEX_62_CASES = (
+    ("direct Sol at threshold", "gpt-6.2-sol", "openai", "default", 272_000, 0.464),
+    ("direct Astra above threshold", "gpt-6.2-astra", "openai", "priority", 272_001, 7.024),
+    ("regional Bedrock Sol", "openai.gpt-6.2-sol", "amazon-bedrock", "default", 272_001, 0.9658),
+    ("global Bedrock Astra", "global.openai.gpt-6.2-astra", "amazon-bedrock", "default", 272_000, 1.856),
+    ("unpriced Bedrock Sol Ultrafast", "openai.gpt-6.2-sol", "amazon-bedrock", "ultrafast", 272_000, None),
+)
+CODEX_62_UNTIL = "2026-11-19T08:00:05Z"
+
+
+def write_codex_62_rollout(directory, model, provider, tier, input_tokens):
+    file = Path(directory, "rollout-2026-11-19T08-00-00-" + SESSION + ".jsonl")
+    usage = {
+        "input_tokens": input_tokens,
+        "cached_input_tokens": 100_000,
+        "cache_write_input_tokens": 20_000,
+        "output_tokens": 10_000,
+        "reasoning_output_tokens": 0,
+        "total_tokens": input_tokens + 10_000,
+    }
+    cumulative = {key: count * 2 for key, count in usage.items()}
+    bill = {"thread_id": SESSION, "turn_id": "first", "usage": usage}
+    records = (
+        ("session_meta", {"id": SESSION, "source": "cli", "model_provider": provider}),
+        ("thread_settings_applied", {"thread_settings": {"model_provider_id": provider, "service_tier": tier}}),
+        ("event_msg", {"type": "task_started", "turn_id": "first"}),
+        ("turn_context", {"turn_id": "first", "model": model}),
+        ("token_usage_record", {**bill, "response_id": "included",
+                                "thread_token_usage": usage, "turn_token_usage": usage}),
+        ("event_msg", {"type": "token_count", "info": {"last_token_usage": usage, "total_token_usage": usage}}),
+        ("token_usage_record", {**bill, "response_id": "excluded",
+                                "thread_token_usage": cumulative, "turn_token_usage": cumulative}),
+        ("event_msg", {"type": "token_count", "info": {"last_token_usage": usage, "total_token_usage": cumulative}}),
+        ("event_msg", {"type": "task_complete", "turn_id": "first", "last_agent_message": "done"}),
+    )
+    with file.open("w", encoding="utf-8") as stream:
+        for second, (kind, payload) in enumerate(records):
+            timestamp = f"2026-11-19T08:00:{second:02d}Z"
+            stream.write(json.dumps({"type": kind, "timestamp": timestamp, "payload": payload}) + "\n")
+    return file
+
+
 class AdapterContractTest(unittest.TestCase):
     def test_commands_preserve_nulls_coverage_windows_and_prefix(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -70,6 +114,29 @@ class AdapterContractTest(unittest.TestCase):
                             capture_output=True, text=True, encoding="utf-8", env={**os.environ, "ARC_STATUS": ""})
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertAlmostEqual(json.loads(result.stdout)["parent"]["costUsd"], expected, places=6)
+
+    @unittest.skipUnless(os.environ.get("ARC_REPO"), "Arc integration requires a configured checkout")
+    def test_codex_6_2_direct_and_bedrock_costs_reach_both_commands(self):
+        for label, model, provider, tier, input_tokens, expected in CODEX_62_CASES:
+            with tempfile.TemporaryDirectory() as directory:
+                projects = Path(directory, "projects")
+                codex = Path(directory, "codex")
+                projects.mkdir()
+                codex.mkdir()
+                file = write_codex_62_rollout(codex, model, provider, tier, input_tokens)
+                for name in ["summarize_usage.py", "transcript_usage.py"]:
+                    with self.subTest(case=label, script=name):
+                        result = subprocess.run(
+                            [sys.executable, str(SCRIPTS / name), str(file), "--projects", str(projects),
+                             "--codex-sessions", str(codex), "--until", CODEX_62_UNTIL],
+                            capture_output=True, text=True, encoding="utf-8", env={**os.environ, "ARC_STATUS": ""},
+                        )
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        report = json.loads(result.stdout)
+                        self.assertEqual(Path(report["source"]["file"]), file)
+                        self.assertEqual(report["parent"]["models"], [model])
+                        self.assertEqual(report["parent"]["requests"], 1)
+                        self.assertEqual(report["parent"]["costUsd"], expected)
 
 if __name__ == "__main__":
     unittest.main()

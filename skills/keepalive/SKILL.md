@@ -54,7 +54,9 @@ Check every stop condition before you schedule again. A tick that finds a report
 
 ## Codex sessions
 
-A Codex session cannot wake itself. GPT-6.1 Sol, GPT-6 Astra and GPT-5.6 cache for 30 minutes, GPT-5.5 typically for 30 minutes, GPT-5.4 for 5 minutes, and no flag changes that. `~/.claude/docs/llm-cost-and-caching.md` owns that list. Do not tick a Codex session on a five-minute cache.
+A Codex session cannot wake itself. OpenAI documents a 30-minute API cache tier for [GPT-6.2 Sol and Astra](../references/model-providers.md#codex-on-openai).
+
+GPT-6.1 Sol, GPT-6 Astra and GPT-5.6 cache for 30 minutes. GPT-5.5 typically caches for 30 minutes, and GPT-5.4 caches for 5 minutes. Codex has no cache lifetime flag. See `~/.claude/docs/llm-cost-and-caching.md`. Do not tick a Codex session on a five-minute cache.
 
 A Claude session that runs this loop can tick an idle Codex session that the owner asked to keep warm. It sets its own `delaySeconds` to 1500 and counts its own ticks, now about every 25 minutes, against its row in the table above. Each Codex tick weighs against the Codex session's own rewrite, at that model's read and write prices. On each tick it sends one follow-up with a fresh request id:
 

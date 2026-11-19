@@ -16,6 +16,14 @@ A full-history fork inherits the parent's model and effort when the tool require
 
 For Claude Code, select the role's supported model name or ID. Resolve its current build and alias rules through [models.md](models.md).
 
+### Codex on OpenAI
+
+The stock `codex debug models` catalog in Codex 0.170.0 lists both `gpt-6.2-sol` and `gpt-6.2-astra`. Both use `multi_agent_version: v2` and list `low`, `medium`, `high`, `xhigh`, `max`, and `ultra` effort.
+
+On the `openai` provider, both models completed a `collaboration.spawn_agent` task with `fork_turns: "none"` and `low` effort. Each returned `2 + 2 = 4`.
+
+OpenAI documents a 30-minute cache for both models. [GPT-6.2 Sol model documentation](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [GPT-6.2 Astra model documentation](https://developers.openai.com/api/docs/models/gpt-6.2-astra).
+
 ## Service tier
 
 Preserve requested speed independently from model, reasoning effort, and provider. A workflow's model tiers describe model capability, not service speed. Never select speed from a worker's role. Omission inherits effective defaults. Reasoning effort `ultra` does not select speed `ultrafast`.
