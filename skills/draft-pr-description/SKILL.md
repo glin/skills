@@ -68,13 +68,14 @@ Check, in parallel where possible:
 
 ### 4. Draft the Body
 
-- If a PR template exists, use its headings in order and answer each prompt briefly. The Voice rules win over a prompt's checklist. Drop a section that would be empty or `N/A`.
+- If a PR template exists, use its headings in order and answer each prompt briefly. The Voice rules win over a prompt's checklist. Drop a section that would be empty or `N/A`. A related-issue section that links a decision's sources is never empty.
 - If no template otherwise, use a minimal structure:
   - **Summary**: one or two sentences on what changed and why.
   - **Changes**: at most five one-line bullets.
   - **Testing**: how it was verified, or "Not tested" if unknown. Do not fabricate test runs.
 - Match the tone of recent merged PRs. The Voice length limits win over their length.
-- Reference issues only if found in commit messages or branch name (e.g., `Closes #123`). Do not invent issue numbers.
+- If the change records a decision or its reasons, link the sources behind that decision. Link issues, PRs, commits and discussions that the PR's readers can open. Put them in the template's related-issue section as plain links, with no closing keyword. Keep that section even when the diff holds no links.
+- Use a closing keyword, such as `Closes #123`, only for an issue named in a commit message or the branch name. Never invent issue numbers.
 - Do not include secrets, tokens, file contents from `.env`, or large diffs.
 - Treat user-provided issue, incident, or support wording as the source for the problem statement. Use the diff to describe the correction and tests. Widen the problem statement only to the scope that the fix's code paths cover.
 - Do not hard-wrap prose. Write each paragraph and bullet as a single line and let it soft-wrap; GitHub renders manual line breaks literally, so hard-wrapping produces ragged text. Only break lines where markdown requires it (list items, table rows, fenced/indented code blocks).
