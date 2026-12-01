@@ -48,9 +48,9 @@ Report the durable file paths, live artifact state, and open threads in a few li
 
 - For preparation-only requests, report and stop. Invoking `pre-compact` alone does not authorize compaction.
 - For an explicit request to compact this session, save state first. Then request compaction through the runtime's supported mechanism.
-- If `ARC_SESSION_NONCE` is set, `arc compact request --self --after-turn` compacts the Arc session that owns that token. Load the `arc-sessions` skill and follow its `compaction.md` guide. Request it only when the author means that session.
+- If `ARC_SESSION_NONCE` is set, `arc compact request --self --after-turn` requests compaction after this turn for the live Arc session that owns that token. Load the `arc-sessions` skill and follow its `compaction.md` guide. Request it only when the author means that session.
 - Follow the available compaction instructions, including their admission, retry, and completion rules. Do not invent a command or transport.
-- If compaction is unavailable or refused and no request is pending, report that outcome and the saved handoff. Give the author the manual `/compact` command.
+- If compaction is unavailable or refused, report that outcome and the saved handoff. If a request is already pending, say so. Otherwise, give the author the manual `/compact` command.
 - Distinguish requested or queued compaction from completed compaction. Claim completion only when the runtime confirms it.
 
 ## Relationship to other skills
