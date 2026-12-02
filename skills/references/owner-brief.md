@@ -6,6 +6,8 @@ Separate owner requirements, explicitly approved agent proposals, and unapproved
 
 Name the authorized outcome, exclusions, repository baseline, owned paths, checks, return path, and limits. Preserve these requirements when refreshing or narrowing a brief.
 
+State in every brief whether the worker may start child agents. A Read-only retrieval worker never may, and its brief carries delegate's verbatim limits. A worker that may start them routes them through the `delegate` skill's Read-only retrieval, on the cheapest capable tier below its own under [model-providers.md](model-providers.md). Give each child a tool-call limit and a word limit for its report. When no cheaper tier exists, or the runtime cannot set a child's model, the brief allows no child agents. A brief that says neither lets the worker start children on its own model.
+
 Carry requested model, reasoning effort, provider, and speed into every refreshed brief and launch. Apply [service-tier transport rules](model-providers.md#service-tier) when choosing native or dispatched workers.
 
 When a brief tells a worker how to launch a session or run a tool, write the full command line. Use only flags that the installed tool's `--help` lists. A flag copied from a sibling tool, such as `arc start claude --agent-run` given to `dispatch.py`, stops the worker until the owner answers.
