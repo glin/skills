@@ -97,6 +97,8 @@ Each dispatched review selects one completion route. A foreground marked launch 
 
 A focused re-review reads the fix delta first, so the smaller budget goes to the corrections. A range diff stops a moved base from looking like part of the fix.
 
+A triage correction that adds a step carries premises that no reviewer read. On one plan, a focused second pass over such corrections found three defects that would have stopped the build, at a cost below one failed build round. A correction that only rewords text adds no premise, so it gets no second pass. A plan review takes the same limit of one re-review that a code review has. The plan must be committed before launch, because the re-review reads the corrections as a diff between two commits.
+
 ## Briefs, records and artifacts
 
 Without owner messages and corrections in the brief, a fresh worker acts on stale instructions. See the [owner brief contract](../references/owner-brief.md).

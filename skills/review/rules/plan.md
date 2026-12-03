@@ -2,17 +2,17 @@
 
 [../SKILL.md](../SKILL.md) loads this file for a Markdown plan file. A plan review finds a plan's defects before an implementer pays for them. Record every review in the plan it reviewed, because a later audit decides from those records whether the review pays for itself.
 
-This rule set adds a start step before launch, replaces step 5's findings table and question with its own triage, adds a pricing step, and replaces step 6 with a plan record and a commit.
+This rule set adds a start step before launch, replaces step 5's findings table and question with its own triage, adds a pricing step, replaces step 6 with a plan record and a commit, and adds one conditional re-review.
 
 ## Contents
 
-[Target](#target), [Start](#start), [Reviewers](#reviewers), [Template slots](#template-slots), [Quote check](#quote-check), [Triage](#triage), [Price](#price), [Record](#record), [Commit](#commit).
+[Target](#target), [Start](#start), [Reviewers](#reviewers), [Template slots](#template-slots), [Quote check](#quote-check), [Triage](#triage), [Price](#price), [Record](#record), [Commit](#commit), [Re-review](#re-review).
 
 ## Target
 
 `/review [plan] <plan path> [phase]` names the target. A phase is a heading in the plan. A shorthand from the model table is a model argument, not a phase. Without a phase, review the first phase the plan does not mark landed. Review a plan with no phases whole.
 
-A plan review runs no re-review. The triage corrects the plan instead.
+The triage corrects the plan. A plan review then runs at most one re-review, when [Re-review](#re-review) calls for it.
 
 Plans and reviewer suggestions grant no authority for visible additions.
 
@@ -20,7 +20,7 @@ Plans and reviewer suggestions grant no authority for visible additions.
 
 Before launch, record the UTC time as the start, in the form `YYYY-MM-DDTHH:MM:SSZ`. Record this session's id from `$CLAUDE_CODE_SESSION_ID` or `$CODEX_SESSION_ID`. Name the target, the repository whose code the plan changes, and record its full HEAD SHA.
 
-The reviewers read the code at that SHA. Leave the plan unedited until triage ends. With both fixed, the Transport rules treat the plan review as an immutable target.
+When the plan has uncommitted changes, commit it before launch, so a re-review can compare the corrected plan with the reviewed one. The reviewers read the code at that SHA. Leave the plan unedited until triage ends. With both fixed, the Transport rules treat the plan review as an immutable target.
 
 ## Reviewers
 
@@ -114,3 +114,14 @@ The audit replaces `open` on the Hindsight line with what the run that followed 
 Commit the plan and its `plan-review/` folder by path, in the repository that owns the plan, with the trailers that repository requires.
 
 Report the counts, the cost, the plan corrections, and the question if there is one.
+
+## Re-review
+
+Run one focused re-review after the commit when a correction adds a step or changes what the plan says about the code. A correction to wording, a test, or a decision the author made needs none. Run no second re-review without the author's approval.
+
+- Record a new start time and the target's HEAD, as [Start](#start) describes.
+- Launch one reviewer with the same rule set. Model arguments name it. Otherwise choose the first-round reviewer with the most accepted findings that no other reviewer made. On a tie, choose the first default reviewer.
+- Fill the template as for the first round, with three changes. `{REVIEW_TARGET}` names the phase and says that this is a focused re-review after corrections. `{PLAN_AND_BRIEF_PATHS_OR_NONE}` adds `git diff <reviewed plan commit> <corrected plan commit> -- <plan file>` and names the plan's review table as the accepted findings. The tool-call limit is half of the first round's.
+- Tell the reviewer to read that diff first, then the changed plan sections and the code they name.
+- Write the prompt to `plan-review/re-review-2-prompt.md`. Assign the report destination `plan-review/<model>-re-review-2.md`.
+- Run [Quote check](#quote-check), [Triage](#triage), [Price](#price), [Record](#record), and [Commit](#commit) on its report. Its record is a second entry under `## Plan review`, headed `### <phase> focused re-review, <YYYY-MM-DD>`.
