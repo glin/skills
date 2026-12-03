@@ -19,6 +19,10 @@ import sys
 import uuid
 
 
+ARC_COMMIT_OPTION = "--arc-commit-operation"
+UUID4 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+
 class Refusal(RuntimeError):
     pass
 
@@ -232,7 +236,31 @@ def validate_message(root, message):
         raise Refusal("Agent-Session must contain the runtime UUID")
 
 
-def commit(root, ref, baseline, files, message):
+def arc_receipt(root, ref, baseline, candidate, operation, subject):
+    expected = f"{baseline} {candidate} ".encode()
+    subject = subject.encode()
+    found = False
+    try:
+        log = Path(text(root, "rev-parse", "--path-format=absolute", "--git-path", f"logs/{ref}"))
+        regular(log)
+        with log.open("rb") as rows:
+            for row in rows:
+                header, _, message = row.partition(b"\t")
+                if message.removesuffix(b"\n") != subject:
+                    continue
+                if found or not row.endswith(b"\n") or not header.startswith(expected):
+                    return None
+                found = True
+    except (OSError, Refusal, UnicodeError):
+        return None
+    if found:
+        return "ARC_PLAN_COMMIT_V1=" + json.dumps(
+            {"operationId": operation, "repository": root.as_posix(), "ref": ref,
+             "old": baseline, "new": candidate}, separators=(",", ":"))
+    return None
+
+
+def commit(root, ref, baseline, files, message, *, arc_operation=None):
     root = Path(root).resolve()
     if Path(text(root, "rev-parse", "--show-toplevel")).resolve() != root.resolve():
         raise Refusal("Run from the exact repository root")
@@ -241,6 +269,13 @@ def commit(root, ref, baseline, files, message):
     git(root, "check-ref-format", ref)
     if text(root, "rev-parse", ref) != baseline or text(root, "rev-parse", baseline + "^{commit}") != baseline:
         raise Refusal("The admitted baseline changed")
+    subject = None
+    if arc_operation is not None:
+        if not UUID4.fullmatch(arc_operation):
+            raise Refusal(f"Use a lowercase UUIDv4 for {ARC_COMMIT_OPTION}")
+        object_format = git(root, "rev-parse", "--show-object-format", check=False)
+        if object_format.returncode == 0 and object_format.stdout.strip() == b"sha1":
+            subject = f"arc-plan-commit-v1 {arc_operation}"
     validate_message(root, message)
     original = tree_entries(root, baseline)
     selected, captured = {}, []
@@ -301,14 +336,14 @@ def commit(root, ref, baseline, files, message):
         checkpoint("before_publish", state)
         if text(root, "symbolic-ref", "HEAD") != ref:
             raise Refusal("The checked-out branch changed")
-        git(root, "update-ref", ref, state["candidate"], baseline)
+        log_message = ("-m", subject) if subject else ()
+        git(root, "update-ref", *log_message, ref, state["candidate"], baseline)
         state["phase"] = "published"
         save(folder, state)
         checkpoint("published", state)
         finish_index(folder, state)
         checkpoint("reconciled", state)
         dispose(folder, state)
-        return state["candidate"]
     except Exception as error:
         # A published ref always retains the lock until an explicit recovery checks it.
         for name in ("candidate.index", "shared.index", "prepared.index"):
@@ -325,6 +360,10 @@ def commit(root, ref, baseline, files, message):
                 state.pop("lock_identity")
         save(folder, state)
         raise Refusal(f"{error}\nRecovery retained at {folder / 'receipt.json'}") from error
+    candidate = state["candidate"]
+    if subject:
+        return arc_receipt(root, ref, baseline, candidate, arc_operation, subject) or candidate
+    return candidate
 
 
 def acquire_and_prepare(folder, state):
@@ -605,6 +644,7 @@ def main(argv=None):
     create.add_argument("--ref", required=True)
     create.add_argument("--baseline", required=True)
     create.add_argument("--message", required=True)
+    create.add_argument(ARC_COMMIT_OPTION, action="append", metavar="UUIDV4")
     create.add_argument("--file", action="append", nargs=5, required=True,
                         metavar=("PATH", "SHA256", "BASELINE_BLOB", "BASELINE_MODE", "MODE"))
     resume = commands.add_parser("recover")
@@ -613,10 +653,18 @@ def main(argv=None):
     resume.add_argument("--receipt-sha256")
     resume.add_argument("--temporary-sha256")
     resume.add_argument("--dry-run", action="store_true")
+    argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
     try:
         if args.operation == "commit":
-            print(commit(args.repo, args.ref, args.baseline, args.file, Path(args.message).read_bytes()))
+            operations = args.arc_commit_operation
+            arc_operation = None
+            if operations is not None:
+                if len(operations) != 1 or argv.count(ARC_COMMIT_OPTION) != 1:
+                    raise Refusal(f"Supply {ARC_COMMIT_OPTION} once, followed by its UUIDv4 argument")
+                arc_operation = operations[0]
+            print(commit(args.repo, args.ref, args.baseline, args.file,
+                         Path(args.message).read_bytes(), arc_operation=arc_operation))
         else:
             recover(args.receipt, args.action, receipt_sha256=args.receipt_sha256,
                     temporary_sha256=args.temporary_sha256, dry_run=args.dry_run)

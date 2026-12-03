@@ -1,5 +1,16 @@
 # Complete owned plan commits
 
+## Contents
+
+- [Commit complete owned files](#commit-complete-owned-files)
+- [Direct Codex commits in Arc](#direct-codex-commits-in-arc)
+- [Recovery](#recovery)
+- [Discard an unpublished, unprepared transaction](#discard-an-unpublished-unprepared-transaction)
+- [Discard a prepared, unpublished transaction](#discard-a-prepared-unpublished-transaction)
+- [Discard an exact interrupted receipt write](#discard-an-exact-interrupted-receipt-write)
+
+## Commit complete owned files
+
 Use `scripts/commit_owned.py` for complete files that this task owns, including executable hook changes. It supports existing files and new files. It does not delete files, select hunks or change the plan-path migration journal.
 
 Run from the plans repository root. Capture the full current branch ref and commit before preparing the request:
@@ -23,7 +34,19 @@ The helper captures working bytes and hashes normalized Git blobs with each file
 
 The shared index lock protects a fresh binary index snapshot. The helper preserves unrelated entries and prepares the replacement before publishing the branch with compare-and-swap. It holds that lock until index replacement completes. A normal full-index commit cannot consume stale selected entries in that interval.
 
-Success prints the owned commit SHA and removes its recovery ref and scratch directory. Disposal requires the candidate's exact parent, message, changed paths and blobs. The current branch must still contain the owned commit and its expected owned blobs. Selected staging must also match. A later legitimate owned-file change requires explicit resolution and retains recovery content.
+Success removes the recovery ref and scratch directory before printing the result. Disposal requires the candidate's exact parent, message, changed paths and blobs. The current branch must still contain the owned commit and its expected owned blobs. Selected staging must also match. A later legitimate owned-file change requires explicit resolution and retains recovery content.
+
+## Direct Codex commits in Arc
+
+Use the receipt flag when Arc reads the direct Codex turn. Prepare the inputs and generate a fresh lowercase UUIDv4 in a separate call for every attempt, including retries. Run the commit as one shell command from the workspace that contains the plans repository. Fill in absolute paths and literal arguments before invoking it.
+
+```powershell
+& '<absolute-python.exe>' '<absolute-skill>/scripts/commit_owned.py' commit --repo '<absolute-plans-repo>' --ref <full-branch-ref> --baseline <full-commit> --message '<absolute-message-file>' --file '<path>' <working-sha256> <baseline-blob> <baseline-mode> <output-mode> --arc-commit-operation ed9f4035-187c-4f93-a369-9b5806e42b0a
+```
+
+In Bash, start the same command with `python3` and the quoted absolute script path. Arc reads the command arguments and its single result line. Keep variable expansion, wrappers, and other commands out of that call.
+
+The helper prints one `ARC_PLAN_COMMIT_V1=` line when the SHA-1 branch reflog proves the publication. It prints the commit SHA when the invocation omits the flag or evidence is unavailable. Recovery emits no attribution receipt.
 
 ## Recovery
 

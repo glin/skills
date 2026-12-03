@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import stat
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -16,17 +17,22 @@ spec = importlib.util.spec_from_file_location("commit_owned", Path(__file__).wit
 owned = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(owned)
 MESSAGE = b"docs(plan): update owned plan\n\nAgent: fixture (effort high, test)\nAgent-Session: 11111111-2222-4333-8444-555555555555\n"
+ARC_OPERATION = "--arc-commit-operation"
 
 
 class CommitOwnedTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="plan-owned-fixture-", dir=os.environ.get("PLAN_COMMIT_TEST_ROOT"))
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
-        self.git("init", "-q", "-b", "main")
+        self.workspace = self.root = Path(self.temporary.name)
+        self.init_repo()
+
+    def init_repo(self, *options):
+        self.git("init", "-q", "-b", "main", *options)
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.com")
         self.git("config", "core.autocrlf", "false")
+        self.git("config", "core.logAllRefUpdates", "true")
         self.write("plan.md", b"old\n")
         self.write("other.md", b"other\n")
         self.git("add", ".")
@@ -35,6 +41,24 @@ class CommitOwnedTests(unittest.TestCase):
         self.blob = self.git("rev-parse", "HEAD:plan.md").strip()
         self.write("plan.md", b"new\n")
         self.files = [["plan.md", owned.digest(b"new\n"), self.blob, "100644", "100644"]]
+
+    def nest_repo(self, object_format="sha1", name="plans"):
+        self.root = self.workspace
+        self.write(".gitignore", b"/.private/\n")
+        relative = f".private/{name}/plan.md"
+        self.assertEqual(self.git("check-ignore", relative).strip(), relative)
+        self.root = self.workspace / ".private" / name
+        self.root.mkdir(parents=True)
+        self.init_repo("--object-format=" + object_format)
+
+    def commit_args(self, *extra):
+        message = self.workspace / "message.txt"
+        message.write_bytes(MESSAGE)
+        return ["commit", "--repo", self.root.as_posix(), "--ref", "refs/heads/main", "--baseline", self.baseline,
+                "--message", str(message), "--file", *self.files[0], *extra]
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, owned.__file__, *args], cwd=self.workspace, capture_output=True)
 
     def git(self, *args, check=True, data=None, index=None):
         result = owned.git(self.root, *args, check=check, data=data, index=index)
@@ -94,6 +118,137 @@ class CommitOwnedTests(unittest.TestCase):
         self.assertEqual(self.git("show", f"{commit}:plan.md"), "new\n")
         self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
         self.assertEqual((self.root / "other.md").read_bytes(), b"unstaged\n")
+        self.assert_clean()
+
+    def test_direct_cli_prints_one_receipt_from_the_published_branch_log(self):
+        self.nest_repo()
+        operation = "35ec3a89-c248-4f5e-9cef-b466ba0ef8d2"
+        self.write("other.md", b"foreign staged\n")
+        self.git("add", "other.md")
+        result = self.cli(*self.commit_args(ARC_OPERATION, operation))
+        new = self.git("rev-parse", "HEAD").strip()
+        repository = json.dumps(self.root.resolve().as_posix())
+        expected = (f'ARC_PLAN_COMMIT_V1={{"operationId":"{operation}","repository":{repository},'
+                    f'"ref":"refs/heads/main","old":"{self.baseline}","new":"{new}"}}{os.linesep}')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected.encode(), b""))
+        self.assertEqual(self.git("rev-parse", "HEAD^1").strip(), self.baseline)
+        self.assertEqual(self.git("show", ":plan.md"), "new\n")
+        self.assertEqual(self.git("show", ":other.md"), "foreign staged\n")
+        log = self.root / ".git/logs/refs/heads/main"
+        header, subject = log.read_bytes().splitlines()[-1].split(b"\t")
+        self.assertEqual(header.split()[:2], [self.baseline.encode(), new.encode()])
+        self.assertEqual(subject, f"arc-plan-commit-v1 {operation}".encode())
+        self.assert_clean()
+
+    def test_direct_cli_refuses_invalid_or_repeated_operation_arguments(self):
+        self.nest_repo()
+        operation = "d75846c4-448e-4649-88ef-4c73b7df1580"
+        for args in ((ARC_OPERATION, operation.upper()), (ARC_OPERATION, operation.replace("-4649-", "-5649-")),
+                     (ARC_OPERATION, operation.replace("-88ef", "-78ef")), (ARC_OPERATION, ""),
+                     (ARC_OPERATION,), (f"{ARC_OPERATION}={operation}",), ("--arc-commit", operation),
+                     (ARC_OPERATION, operation, ARC_OPERATION, operation)):
+            with self.subTest(args=args):
+                result = self.cli(*self.commit_args(*args))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
+        self.assertEqual(self.git("rev-parse", "HEAD").strip(), self.baseline)
+        self.assert_clean()
+
+    def test_direct_cli_keeps_bare_hash_without_attributable_publication(self):
+        operation = "ba7f26d0-f67b-4144-8923-d87e50eae1b5"
+        for case, object_format, args in (("default", "sha1", ()), ("unlogged", "sha1", (ARC_OPERATION, operation)),
+                                          ("sha256", "sha256", (ARC_OPERATION, operation)), ("default sha256", "sha256", ())):
+            with self.subTest(case=case):
+                self.nest_repo(object_format, case)
+                log = self.root / ".git/logs/refs/heads/main"
+                if case == "unlogged":
+                    self.git("config", "core.logAllRefUpdates", "false")
+                    log.unlink()
+                result = self.cli(*self.commit_args(*args))
+                new = self.git("rev-parse", "HEAD").strip()
+                self.assertNotEqual(new, self.baseline)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (new + os.linesep).encode(), b""))
+                if case == "unlogged":
+                    self.assertFalse(log.exists())
+                else:
+                    self.assertNotIn(b"arc-plan-commit-v1", log.read_bytes())
+                self.assert_clean()
+
+    def test_direct_cli_keeps_bare_hash_when_log_lookup_fails_after_disposal(self):
+        self.nest_repo()
+        args = self.commit_args(ARC_OPERATION, "347c63c6-7b6c-4090-b7d9-13cb37acca56")
+        real_text = owned.text
+
+        def lookup(root, *args, **kwargs):
+            if args[-1] == "logs/refs/heads/main":
+                self.assert_clean()
+                raise owned.Refusal("fixture cannot locate reflog")
+            return real_text(root, *args, **kwargs)
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(owned, "text", lookup), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            self.assertEqual(owned.main(args), 0)
+        new = self.git("rev-parse", "HEAD").strip()
+        self.assertEqual((stdout.getvalue(), stderr.getvalue()), (new + "\n", ""))
+        self.assertNotEqual(new, self.baseline)
+
+    def test_direct_cli_suppresses_receipts_for_duplicate_branch_log_claims(self):
+        self.nest_repo()
+        operation = "5e606720-09ae-40bb-a082-818074038ead"
+        args = self.commit_args(ARC_OPERATION, operation)
+        self.assertTrue(self.cli(*args).stdout.startswith(b"ARC_PLAN_COMMIT_V1="))
+        self.baseline = self.git("rev-parse", "HEAD").strip()
+        self.files[0][2] = self.git("rev-parse", "HEAD:plan.md").strip()
+        result = self.cli(*self.commit_args(ARC_OPERATION, operation))
+        new = self.git("rev-parse", "HEAD").strip()
+        self.assertNotEqual(new, self.baseline)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (new + os.linesep).encode(), b""))
+        self.assert_clean()
+
+    def test_direct_cli_losing_claim_cannot_mark_the_winners_publication(self):
+        self.nest_repo()
+        winner, loser = "7d890e22-59fa-438d-bde5-833514cb3b13", "02cc628d-3fa8-4a3d-aed5-4c01ca1d905a"
+        args = self.commit_args(ARC_OPERATION, loser)
+        attempts = []
+
+        def compete(event, state):
+            if event == "before_publish":
+                attempts.append(self.cli(*args))
+            if event == "published":
+                self.foreign_commit(state)
+
+        with mock.patch.object(owned, "checkpoint", compete):
+            result = owned.commit(self.root, "refs/heads/main", self.baseline, self.files, MESSAGE, arc_operation=winner)
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual((attempts[0].returncode, attempts[0].stdout), (1, b""))
+        self.assertIn(b"index.lock", attempts[0].stderr)
+        self.assertTrue(result.startswith("ARC_PLAN_COMMIT_V1="))
+        payload = json.loads(result.split("=", 1)[1])
+        self.assertEqual(payload["operationId"], winner)
+        self.assertEqual(payload["new"], self.git("rev-parse", "HEAD^1").strip())
+        self.assertNotIn(loser.encode(), (self.root / ".git/logs/refs/heads/main").read_bytes())
+
+    def test_direct_cli_emits_no_receipt_on_failed_reconciliation_or_recovery(self):
+        self.nest_repo()
+        hook = self.root / ".git/hooks/reference-transaction"
+        hook.write_bytes(b'#!/bin/sh\n[ "$1" = committed ] || exit 0\nwhile read -r old new ref; do\n'
+                         b'  if [ "$ref" = refs/heads/main ]; then printf x >> .git/index.lock; fi\ndone\n')
+        hook.chmod(0o755)
+        operation = "7086c14d-4b9a-4cf2-b8d6-99199a509fd7"
+        result = self.cli(*self.commit_args(ARC_OPERATION, operation))
+        self.assertEqual((result.returncode, result.stdout), (1, b""))
+        self.assertIn(b"owned index lock changed", result.stderr)
+        self.assertNotIn(b"ARC_PLAN_COMMIT_V1=", result.stderr)
+        receipt, state = self.receipt()
+        self.assertEqual(state["candidate"], self.git("rev-parse", "HEAD").strip())
+        self.assertNotEqual(state["candidate"], self.baseline)
+        self.assertIn(operation.encode(), (self.root / ".git/logs/refs/heads/main").read_bytes())
+        self.assertEqual(self.git("show", ":plan.md"), "old\n")
+        lock = self.root / ".git/index.lock"
+        lock.write_bytes((receipt.parent / "prepared.index").read_bytes())
+        result = self.cli("recover", str(receipt), "--action", "complete")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+        self.assertEqual(self.git("show", ":plan.md"), "new\n")
         self.assert_clean()
 
     def test_current_locked_snapshot_preserves_staging_after_capture(self):
