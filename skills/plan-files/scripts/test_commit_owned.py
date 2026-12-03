@@ -60,6 +60,26 @@ class CommitOwnedTests(unittest.TestCase):
     def cli(self, *args):
         return subprocess.run([sys.executable, owned.__file__, *args], cwd=self.workspace, capture_output=True)
 
+    def direct_output(self, operation, *, after_disposal=None):
+        dispose = owned.dispose
+
+        def finish(folder, state):
+            dispose(folder, state)
+            if after_disposal:
+                self.assert_clean()
+                after_disposal()
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (mock.patch.object(owned, "dispose", finish), contextlib.redirect_stdout(stdout),
+              contextlib.redirect_stderr(stderr)):
+            self.assertEqual(owned.main(self.commit_args(ARC_OPERATION, operation)), 0)
+        self.assertEqual(stderr.getvalue(), "")
+        new = self.git("rev-parse", "HEAD").strip()
+        self.assertNotEqual(new, self.baseline)
+        self.assertEqual(self.git("show", ":plan.md"), "new\n")
+        self.assert_clean()
+        return stdout.getvalue(), new
+
     def git(self, *args, check=True, data=None, index=None):
         result = owned.git(self.root, *args, check=check, data=data, index=index)
         return result.decode() if check else result
@@ -176,21 +196,133 @@ class CommitOwnedTests(unittest.TestCase):
 
     def test_direct_cli_keeps_bare_hash_when_log_lookup_fails_after_disposal(self):
         self.nest_repo()
-        args = self.commit_args(ARC_OPERATION, "347c63c6-7b6c-4090-b7d9-13cb37acca56")
+        operation = "347c63c6-7b6c-4090-b7d9-13cb37acca56"
         real_text = owned.text
+        disposed = False
+
+        def mark_disposed():
+            nonlocal disposed
+            disposed = True
 
         def lookup(root, *args, **kwargs):
-            if args[-1] == "logs/refs/heads/main":
-                self.assert_clean()
+            if disposed and args[-1] in ("logs/refs/heads/main", "--git-common-dir"):
                 raise owned.Refusal("fixture cannot locate reflog")
             return real_text(root, *args, **kwargs)
 
-        stdout, stderr = io.StringIO(), io.StringIO()
-        with mock.patch.object(owned, "text", lookup), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            self.assertEqual(owned.main(args), 0)
-        new = self.git("rev-parse", "HEAD").strip()
-        self.assertEqual((stdout.getvalue(), stderr.getvalue()), (new + "\n", ""))
-        self.assertNotEqual(new, self.baseline)
+        with mock.patch.object(owned, "text", lookup):
+            output, new = self.direct_output(operation, after_disposal=mark_disposed)
+        self.assertEqual(output, new + "\n")
+
+    def test_direct_cli_requires_a_complete_bounded_log_and_exact_header(self):
+        operation = "83a69520-35b2-4b91-84f6-73d6e4779a8d"
+        limit = 2 * 1024 * 1024
+        for case, emits_receipt in (("at-limit", True), ("over-limit", False), ("partial-tail", False),
+                                     ("no-timestamp", False), ("no-committer", False), ("crlf", True)):
+            with self.subTest(case=case):
+                self.nest_repo(name=case)
+                log = self.root / ".git/logs/refs/heads/main"
+
+                def change_log():
+                    earlier, claimed = log.read_bytes().splitlines(keepends=True)
+                    header, tab, subject = claimed.partition(b"\t")
+                    if case in ("at-limit", "over-limit"):
+                        size = limit + (case == "over-limit")
+                        earlier = earlier[:-1] + b"x" * (size - len(earlier) - len(claimed)) + b"\n"
+                        self.assertEqual(len(earlier + claimed), size)
+                    elif case == "partial-tail":
+                        claimed += b"unfinished"
+                    elif case == "no-timestamp":
+                        claimed = header.rsplit(b" ", 2)[0] + tab + subject
+                    elif case == "no-committer":
+                        old, new, _ = header.split(b" ", 2)
+                        claimed = b" ".join((old, new, *header.rsplit(b" ", 2)[1:])) + tab + subject
+                    else:
+                        claimed = claimed.removesuffix(b"\n") + b"\r\n"
+                    log.write_bytes(earlier + claimed)
+
+                output, new = self.direct_output(operation, after_disposal=change_log)
+                if emits_receipt:
+                    self.assertTrue(output.startswith("ARC_PLAN_COMMIT_V1="), output)
+                    self.assertEqual(json.loads(output.split("=", 1)[1])["new"], new)
+                else:
+                    self.assertEqual(output, new + "\n")
+
+    def test_direct_cli_rejects_a_log_under_a_redirected_parent(self):
+        self.nest_repo()
+        operation = "4fe0e661-37c4-4cb1-b8e4-9c59d872a467"
+        heads = self.root / ".git/logs/refs/heads"
+        redirected = self.root / "redirected-logs"
+
+        def redirect():
+            heads.rename(redirected)
+            if os.name == "nt":
+                link_arg, target_arg = str(heads).replace("'", "''"), str(redirected).replace("'", "''")
+                subprocess.run(["powershell", "-NoProfile", "-Command",
+                                f"New-Item -ItemType Junction -Path '{link_arg}' -Target '{target_arg}'"],
+                               capture_output=True, check=True)
+                self.addCleanup(heads.rmdir)
+            else:
+                heads.symlink_to(redirected, target_is_directory=True)
+                self.addCleanup(heads.unlink)
+
+        output, new = self.direct_output(operation, after_disposal=redirect)
+        self.assertIn(operation.encode(), (redirected / "main").read_bytes())
+        self.assertEqual(output, new + "\n")
+
+    def test_direct_cli_rejects_a_replaced_log_path(self):
+        operation = "b0b2a004-78eb-433a-b967-1a5e0b77427b"
+        real_regular = owned.regular
+        for phase in ("before-open", "after-read"):
+            with self.subTest(phase=phase):
+                self.nest_repo(name=phase)
+                log = (self.root / ".git/logs/refs/heads/main").resolve()
+                observed = 0
+
+                def replace_log():
+                    replacement = log.with_name("replacement")
+                    replacement.write_bytes(log.read_bytes())
+                    info = log.stat()
+                    os.utime(replacement, ns=(info.st_atime_ns, info.st_mtime_ns))
+                    replacement.replace(log)
+
+                def sample(path):
+                    nonlocal observed
+                    if path != log:
+                        return real_regular(path)
+                    observed += 1
+                    if phase == "after-read" and observed == 2:
+                        replace_log()
+                    info = real_regular(path)
+                    if phase == "before-open" and observed == 1:
+                        replace_log()
+                    return info
+
+                with mock.patch.object(owned, "regular", sample):
+                    output, new = self.direct_output(operation)
+                self.assertEqual(output, new + "\n")
+
+    def test_direct_cli_rejects_a_log_rewritten_during_read(self):
+        self.nest_repo()
+        operation = "4d267348-40cd-4e1e-9bff-3239b9a61338"
+        log = self.root / ".git/logs/refs/heads/main"
+        real_fdopen = os.fdopen
+
+        @contextlib.contextmanager
+        def rewrite_after_read(*args, **kwargs):
+            with real_fdopen(*args, **kwargs) as file:
+                def read(*args):
+                    data = file.read(*args)
+                    info = log.stat()
+                    with log.open("r+b") as changed:
+                        changed.write(b"1" if data[:1] != b"1" else b"2")
+                    os.utime(log, ns=(info.st_atime_ns, info.st_mtime_ns))
+                    return data
+
+                yield mock.Mock(wraps=file, read=read)
+
+        with mock.patch.object(owned.os, "fdopen", rewrite_after_read):
+            output, new = self.direct_output(operation)
+        self.assertEqual(output, new + "\n")
 
     def test_direct_cli_suppresses_receipts_for_duplicate_branch_log_claims(self):
         self.nest_repo()

@@ -38,15 +38,15 @@ Success removes the recovery ref and scratch directory before printing the resul
 
 ## Direct Codex commits in Arc
 
-Use the receipt flag when Arc reads the direct Codex turn. Prepare the inputs and generate a fresh lowercase UUIDv4 in a separate call for every attempt, including retries. Run the commit as one shell command from the workspace that contains the plans repository. Fill in absolute paths and literal arguments before invoking it.
+Use the receipt flag for a direct Codex turn when the command runtime is Bash or PowerShell. Resolve the plans repository root to its physical path in a separate preparation call. Generate a fresh lowercase UUIDv4 in that call for every attempt. Run the commit as one shell command from the workspace that contains the plans repository. Use the physical root for `--repo` and fill in all paths and arguments as literals.
 
 ```powershell
-& '<absolute-python.exe>' '<absolute-skill>/scripts/commit_owned.py' commit --repo '<absolute-plans-repo>' --ref <full-branch-ref> --baseline <full-commit> --message '<absolute-message-file>' --file '<path>' <working-sha256> <baseline-blob> <baseline-mode> <output-mode> --arc-commit-operation ed9f4035-187c-4f93-a369-9b5806e42b0a
+& '<absolute-python.exe>' '<absolute-skill>/scripts/commit_owned.py' commit --repo '<physical-plans-root>' --ref <full-branch-ref> --baseline <full-commit> --message '<absolute-message-file>' --file '<path>' <working-sha256> <baseline-blob> <baseline-mode> <output-mode> --arc-commit-operation ed9f4035-187c-4f93-a369-9b5806e42b0a
 ```
 
 In Bash, start the same command with `python3` and the quoted absolute script path. Arc reads the command arguments and its single result line. Keep variable expansion, wrappers, and other commands out of that call.
 
-The helper prints one `ARC_PLAN_COMMIT_V1=` line when the SHA-1 branch reflog proves the publication. It prints the commit SHA when the invocation omits the flag or evidence is unavailable. Recovery emits no attribution receipt.
+The helper prints one `ARC_PLAN_COMMIT_V1=` line when a complete SHA-1 branch reflog of at most 2 MiB proves the publication. It prints the commit SHA when the invocation omits the flag or evidence is unavailable. Recovery emits no attribution receipt.
 
 ## Recovery
 

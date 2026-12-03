@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import errno
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -20,6 +21,9 @@ import uuid
 
 
 ARC_COMMIT_OPTION = "--arc-commit-operation"
+# Match the PLAN_REFLOG_BYTES limit in the Arc reader.
+ARC_REFLOG_BYTES = 2 * 1024 * 1024
+ARC_REFLOG_HEADER = re.compile(rb"([0-9a-f]{40}) ([0-9a-f]{40}) [^<>\x00\r\n]+ <[^<>\x00\r\n]*> [0-9]+ [+-][0-9]{4}")
 UUID4 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
@@ -236,23 +240,77 @@ def validate_message(root, message):
         raise Refusal("Agent-Session must contain the runtime UUID")
 
 
-def arc_receipt(root, ref, baseline, candidate, operation, subject):
-    expected = f"{baseline} {candidate} ".encode()
+def arc_git_directory(root):
+    try:
+        path = Path(text(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        if path.is_absolute():
+            directory = path.resolve(strict=True)
+            info = directory.stat()
+            if stat.S_ISDIR(info.st_mode) and info.st_dev >= 0 and info.st_ino > 0:
+                return directory, info.st_dev, info.st_ino
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return None
+
+
+def reflog_revision(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def read_arc_reflog(root, git_directory, ref):
+    directory, dev, ino = git_directory
+    log = directory / "logs" / ref
+    try:
+        no_links(log.parent, directory)
+        current = directory.stat()
+        if (current.st_dev, current.st_ino) != (dev, ino) or log.resolve(strict=True) != log:
+            return None
+        before = regular(log)
+        if before.st_dev < 0 or before.st_ino <= 0 or not 0 < before.st_size <= ARC_REFLOG_BYTES:
+            return None
+        revision = reflog_revision(before)
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(log, flags), "rb", buffering=0) as rows:
+            opened = os.fstat(rows.fileno())
+            opened_revision = reflog_revision(opened)
+            # On Windows, path stats report creation time where descriptor stats report change time.
+            if (not stat.S_ISREG(opened.st_mode) or opened_revision[:4] != revision[:4] or
+                    (os.name != "nt" and opened_revision[4] != revision[4])):
+                return None
+            data = bytearray()
+            while len(data) <= before.st_size:
+                chunk = rows.read(before.st_size + 1 - len(data))
+                if not chunk:
+                    break
+                data.extend(chunk)
+            if len(data) != before.st_size or reflog_revision(os.fstat(rows.fileno())) != opened_revision:
+                return None
+        if arc_git_directory(root) != git_directory:
+            return None
+        no_links(log.parent, directory)
+        if (reflog_revision(regular(log)) != revision or log.resolve(strict=True) != log or
+                not data.endswith(b"\n")):
+            return None
+        return data
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def arc_receipt(root, git_directory, ref, baseline, candidate, operation, subject):
+    data = read_arc_reflog(root, git_directory, ref)
+    if data is None:
+        return None
+    expected = baseline.encode(), candidate.encode()
     subject = subject.encode()
     found = False
-    try:
-        log = Path(text(root, "rev-parse", "--path-format=absolute", "--git-path", f"logs/{ref}"))
-        regular(log)
-        with log.open("rb") as rows:
-            for row in rows:
-                header, _, message = row.partition(b"\t")
-                if message.removesuffix(b"\n") != subject:
-                    continue
-                if found or not row.endswith(b"\n") or not header.startswith(expected):
-                    return None
-                found = True
-    except (OSError, Refusal, UnicodeError):
-        return None
+    for row in io.BytesIO(data):
+        header, _, message = row.removesuffix(b"\n").partition(b"\t")
+        if message.removesuffix(b"\r") != subject:
+            continue
+        match = ARC_REFLOG_HEADER.fullmatch(header)
+        if found or not match or match.groups() != expected:
+            return None
+        found = True
     if found:
         return "ARC_PLAN_COMMIT_V1=" + json.dumps(
             {"operationId": operation, "repository": root.as_posix(), "ref": ref,
@@ -269,13 +327,14 @@ def commit(root, ref, baseline, files, message, *, arc_operation=None):
     git(root, "check-ref-format", ref)
     if text(root, "rev-parse", ref) != baseline or text(root, "rev-parse", baseline + "^{commit}") != baseline:
         raise Refusal("The admitted baseline changed")
-    subject = None
+    subject = git_directory = None
     if arc_operation is not None:
         if not UUID4.fullmatch(arc_operation):
             raise Refusal(f"Use a lowercase UUIDv4 for {ARC_COMMIT_OPTION}")
         object_format = git(root, "rev-parse", "--show-object-format", check=False)
         if object_format.returncode == 0 and object_format.stdout.strip() == b"sha1":
             subject = f"arc-plan-commit-v1 {arc_operation}"
+            git_directory = arc_git_directory(root)
     validate_message(root, message)
     original = tree_entries(root, baseline)
     selected, captured = {}, []
@@ -361,8 +420,8 @@ def commit(root, ref, baseline, files, message, *, arc_operation=None):
         save(folder, state)
         raise Refusal(f"{error}\nRecovery retained at {folder / 'receipt.json'}") from error
     candidate = state["candidate"]
-    if subject:
-        return arc_receipt(root, ref, baseline, candidate, arc_operation, subject) or candidate
+    if git_directory is not None:
+        return arc_receipt(root, git_directory, ref, baseline, candidate, arc_operation, subject) or candidate
     return candidate
 
 
