@@ -33,7 +33,7 @@ Output the rewritten text in a fenced `markdown` block, then one line on what wa
 
 Rules, distilled from the author's own edits of AI-drafted text:
 
-- Lead with the point. For support fixes, name the affected setup and observed failure before the implementation. Preserve accurate customer terminology and exact identifiers. Use first person only when the source or repository convention calls for it.
+- Lead with the point. For support fixes, name the affected setup and observed failure before the implementation. Preserve accurate customer terminology and exact identifiers. Use first person only when the source is the author's own first-person text, or the author asks for a draft in their own voice.
 - Cut what carries no information: rationale essays, empty or N/A template sections, bold feature-breakdown walls, hedging asides ("Happy to link an issue if preferred"), references to untracked planning docs, proposed-fix sections in issues (issues stay problem-focused).
 - Ask of every claim: does the reader already have this? A PR reader has the diff, the commit list and the CI run, so a commit count, a file count or a test count is those restated. Accurate is not the same as worth saying.
 - Sections are two to four bullets, one fact each. Reach for a paragraph only when a causal chain needs it. A wall of accurate prose fails the same way a bullet wall does.
@@ -75,6 +75,16 @@ A technical term or abbreviation that must stay gets a plain-words definition in
 - No bold-lead-in bullet walls where prose belongs, no emoji headers, no emdashes.
 - No hard-wrapped prose: one physical line per paragraph in anything destined for GitHub or Slack.
 - Code comments and docs: lead with the decision, then split distinct ideas into short paragraphs with a blank comment line between them. Concise means fewer wasted words, not fewest lines; don't pack a multi-idea explanation into one dense block.
+
+## Handing a rewrite to another model
+
+When another model does the rewrite pass, the prompt you write is the only rule set it gets.
+
+- Give the source, the reader, the destination, and the change the author asked for. Name the approved wording or decisions that must stay.
+- Tell the model to read the rule files by path. If it cannot reach them, quote each rule that applies in full, with its limits. Never compress them into a one-line summary, because a summary drops the limits that balance a rule.
+- Say that the word limits in the rule files are maximums, not targets. Keep a claim and its reason, condition, or result in one sentence when they fit under the limit. When they need two sentences, make the link explicit.
+- Ask for only the changed passages, each with the old text, the new text, and a reason. Ask the model to flag any passage it was unsure about.
+- Read each changed paragraph against the source before you apply it. Fix any split that loses the link between two ideas or repeats a subject for no reason.
 
 ## Self-audit before returning
 

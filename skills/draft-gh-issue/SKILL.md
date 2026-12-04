@@ -23,8 +23,8 @@ Formatting invariants (these are the whole point of this skill; get them right e
 - **Concise, humane prose.** Apply the `deslop` skill's prevention rules and prose tell-list (no "simply/robust/seamless/leverage/comprehensive", no bold-lead-in bullet walls where prose belongs, no "## Overview" boilerplate). Say the thing plainly. Cut qualifier soup.
 - **Written for a scanning reader, not a wall of text.** Keep paragraphs to one to three sentences and lead each section with its conclusion. Facts that enumerate (environments, impact per environment, repro conditions) go in bullets, with a bold lead label (**Root cause:**, **Impact:**) when it names the bullet's subject. Exact error messages and commands go in code fences. Cut detail another engineer or agent can recover by reading the code (call-chain walkthroughs, file-by-file mechanism); keep what the investigation uniquely established (trigger conditions, versions, root-cause commit, judgment calls). Dense-but-accurate paragraphs are still a failure: concise means scannable, not merely information-dense.
 
-Voice (distilled from how the author rewrites AI-drafted issues):
-- Open with a short first-person lede giving context ("Found while working on...") and honest status ("haven't finished the fix, still thinking about what to do").
+Voice:
+- Open with a short lede giving context ("Found while working on...") and the current status ("the fix is not done yet"). Never write "I" for the author. For the author's own actions, drop the subject: "Reproduced on RHEL 9." Write "I" only when the author asks for the issue in their own voice.
 - Link each source where the problem first came up in the lede: a Slack permalink, or the GitHub issue, PR, or review comment. When the draft names none, search the author's working notes and plan files for them. In a public repo, link only public sources and describe the rest generically.
 - For a bug, state it right after the lede in one plain sentence. Say what a user sees and in which component. Write it for a collaborator who did not investigate. When the root cause is known, state it in one plain sentence next.
 - Problem-focused: no proposed-fix or solution section unless the author asks for one. Keep root-cause file:line references.
@@ -57,7 +57,7 @@ Check, in parallel where possible:
 - Fill the template's sections in order. Keep a heading even if short; mark a genuinely empty section `N/A`.
 - If no template, use a minimal structure: a one-paragraph problem statement, Steps to reproduce (concise bash block), Expected vs actual, and any root-cause/fix notes if known.
 - Put repro steps in a single fenced `bash` block; keep it minimal (no decorative variables). Show real output as a separate fenced block or inline comments.
-- Apply every formatting invariant above. Before finishing, self-check: grep the draft for `—` (em dash), for a leaked `---`/`name:`/`about:` frontmatter block at the top, for bare `#\d` cross-repo refs, for private-repo references when the target repo is public, and for wrapped paragraphs (a prose line that ends without sentence-final punctuation and continues on the next line).
+- Apply every formatting invariant above. Before finishing, self-check: grep the draft for `—` (em dash), for a leaked `---`/`name:`/`about:` frontmatter block at the top, for bare `#\d` cross-repo refs, for a first-person `I` outside quoted text, for private-repo references when the target repo is public, and for wrapped paragraphs (a prose line that ends without sentence-final punctuation and continues on the next line).
 
 ### 5. Output
 
