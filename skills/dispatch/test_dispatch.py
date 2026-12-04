@@ -166,12 +166,15 @@ class ArcStubTestCase(DispatchTestCase):
             self.arc_entry = entry
         self.env["DISPATCH_TEST_ARC_CALLS"] = str(self.arc_calls)
 
-    def launch(self, extra=(), case="accepted", shell=False, default_cwd=False, marked=True, observe=False):
+    def launch(self, extra=(), case="accepted", shell=False, default_cwd=False, marked=True, observe=False,
+               owned=True):
         arguments = ["--runner", "claude", "--owned", "--arc-dispatch", "--name", "Inspect",
                      "--model", "sonnet", "--effort", "high",
                      "--prompt", str(self.prompt_path), "--cwd", str(self.work_dir), *extra]
         if not marked:
             arguments.remove("--arc-dispatch")
+        if not owned:
+            arguments.remove("--owned")
         if observe:
             arguments = ["--wait-launch", "launch-1", *extra]
         if default_cwd:
@@ -534,9 +537,12 @@ class ArcStartTests(ArcStubTestCase):
                     self.arc_calls.unlink(missing_ok=True)
                     self.prompt_path.write_bytes(content)
                     result = self.launch(shell=shell)
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertIn("refused before acceptance", result.stderr)
-                    self.assertEqual(self.verbs(), ["run"])
+                    # On Windows, the standalone route then refuses a prompt too long for
+                    # Claude's command line, as LongPromptTests checks.
+                    too_long = os.name == "nt" and len(content) > 32767
+                    self.assertEqual(result.returncode, 2 if too_long else 0, result.stdout + result.stderr)
+                    self.assertEqual(self.verbs(), [] if too_long else ["run"])
             self.arc_calls.unlink(missing_ok=True)
             result = self.launch(["--prompt", str(self.work_dir)], shell=shell)
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
@@ -946,6 +952,82 @@ class LaunchObservationTests(ArcStubTestCase):
                 self.assertIn("result: r.md", result.stdout)
                 self.assertNotIn("--- result", result.stdout)
                 self.assertNotIn("report\n", result.stdout)
+
+
+class LongPromptTests(ArcStubTestCase):
+    """On Windows, Claude's background daemon puts a writable session's prompt on one command
+    line. Windows refuses a line over 32,767 characters, and the session then crashes and
+    restarts every 10 seconds while the launch reads as started."""
+
+    def write_prompt(self, size):
+        # The backslash before the quote and the quote take one escape each. The backslash
+        # inside a\b takes none, and the emoji takes two UTF-16 code units.
+        text = '\\"a\\b\U0001F600' + "x" * (size - 9)
+        self.prompt_path.write_text(text, encoding="utf-8", newline="")
+
+    def test_writable_claude_prompt_over_the_command_line_limit_refuses_before_arc_on_both_launchers(self):
+        limit = dispatch.claude_prompt_limit("Inspect", [])
+        for shell in (False, True):
+            self.prompt_path.write_text("Finish the bounded test task.\n", encoding="utf-8")
+            self.arc_calls.unlink(missing_ok=True)
+            result = self.launch(shell=shell, owned=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            short_call = self.run_call()
+            with self.subTest(shell=shell, size=limit):
+                self.arc_calls.unlink(missing_ok=True)
+                self.write_prompt(limit)
+                result = self.launch(shell=shell, owned=False)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(self.run_call(), short_call)
+            for case, owned in (("accepted", False), ("no-windows", True)):
+                with self.subTest(shell=shell, size=limit + 1, owned=owned):
+                    self.arc_calls.unlink(missing_ok=True)
+                    self.write_prompt(limit + 1)
+                    result = self.launch(case=case, shell=shell, owned=owned)
+                    if os.name == "nt":
+                        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                        self.assertIn(f"prompt.md takes {limit + 1} characters on the Claude command line",
+                                      result.stderr)
+                        self.assertIn(f"dispatch allows {limit} for this launch", result.stderr)
+                        self.assertIn("make the prompt tell the worker to read that file", result.stderr)
+                        self.assertIsNone(self.run_call())
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        self.assertIsNotNone(self.run_call())
+            for extra in (["--read-only"], ["--runner", "codex"]):
+                with self.subTest(shell=shell, extra=extra):
+                    self.arc_calls.unlink(missing_ok=True)
+                    result = self.launch(extra, shell=shell, owned=False)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIsNotNone(self.run_call())
+
+    def test_each_add_dir_lowers_the_limit_by_its_length(self):
+        extra = Path(self.tmpdir) / "extra"
+        limit = dispatch.claude_prompt_limit("Inspect", [str(extra)])
+        self.assertEqual(limit, dispatch.claude_prompt_limit("Inspect", []) - len(str(extra)) - dispatch.ADD_DIR_COST)
+        self.write_prompt(limit)
+        self.assertIsNone(dispatch.claude_prompt_refusal(str(self.prompt_path), "Inspect", [str(extra)]))
+        self.write_prompt(limit + 1)
+        refusal = dispatch.claude_prompt_refusal(str(self.prompt_path), "Inspect", [str(extra)])
+        self.assertIn(f"{self.prompt_path} takes {limit + 1} characters", refusal)
+        self.assertIn(f"dispatch allows {limit} for this launch", refusal)
+
+    @unittest.skipUnless(os.name == "nt", "Windows command-line limit")
+    def test_relative_add_dirs_use_the_launch_directory_before_arc_starts(self):
+        cwd = Path(self.work_dir) / ("expanded-" + "w" * 140)
+        directory = cwd / "relative"
+        directory.mkdir(parents=True)
+        count = 16
+        limit = dispatch.claude_prompt_limit("Inspect", [str(directory)] * count)
+        self.write_prompt(limit + 1)
+        extra = ["--cwd", str(cwd)] + ["--add-dir", "relative"] * count
+        for shell in (False, True):
+            with self.subTest(shell=shell):
+                self.arc_calls.unlink(missing_ok=True)
+                result = self.launch(extra, shell=shell, owned=False)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(f"dispatch allows {limit} for this launch", result.stderr)
+                self.assertEqual(self.calls(), [])
 
 
 class RemovedFlagTests(ArcStubTestCase):

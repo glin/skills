@@ -77,7 +77,7 @@ An Arc `refused` acknowledgment ends a reader-owned Claude launch without `--att
 
 ### Standalone handoff
 
-1. **Write the prompt to a file.** Never inline it: a shell command near ten kilobytes fails before the shell reads it. The prompt carries, in this order:
+1. **Write the prompt to a file.** Never inline it: a shell command near ten kilobytes fails before the shell reads it. On Windows, the launcher limits standalone writable Claude prompts to about 30,000 UTF-16 units after quoting and directory arguments. Put long material in a file that the prompt tells the worker to read. The prompt carries, in this order:
    - The task and its limits. Name what not to start.
    - The decisions already made, and an instruction not to reopen them. The session sees the code but not the reasoning that shaped it.
    - Where the instructions live, as absolute paths: a handoff document if there is one, and the repository's conventions file. Absolute, because a worktree holds no ignored file and the agent starts with no context.

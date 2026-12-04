@@ -179,6 +179,38 @@ if [ -z "$name" ]; then
   fi
 fi
 
+# On Windows, Claude's background daemon puts a writable session's prompt on one command
+# line, and Windows refuses a line over 32,767 characters. dispatch.py holds the measurement
+# and prints the same refusal. Bash under msys and cygwin counts UTF-16 code units, as
+# Windows does.
+claude_prompt_check() {
+  local LC_ALL=C.UTF-8 text="" unquoted rest stripped q='"' escapes limit d absolute
+  limit=$((32767 - 2048 - ${#name}))
+  for d in ${adddirs[@]+"${adddirs[@]}"}; do
+    absolute=$(cd -- "$cwd" && cygpath -aw -- "$d") || return 0
+    limit=$((limit - ${#absolute} - 13))
+  done
+  IFS= read -r -d '' text < "$prompt" || true
+  # Each character adds at most two, so a short prompt needs no count of its escapes.
+  if [ $((2 * ${#text})) -le "$limit" ]; then return 0; fi
+  # Quoting escapes each quote, and doubles each run of backslashes that ends at a quote or
+  # at the closing quote. Each pass removes the last backslash of every run before a quote.
+  unquoted="${text//\"/}"
+  escapes=$((${#text} - ${#unquoted}))
+  rest="$text"
+  while stripped="${rest//\\\"/$q}"; [ "${#stripped}" != "${#rest}" ]; do
+    escapes=$((escapes + ${#rest} - ${#stripped})); rest="$stripped"
+  done
+  while [[ $rest == *\\ ]]; do rest="${rest%\\}"; escapes=$((escapes + 1)); done
+  if [ $((${#text} + escapes)) -gt "$limit" ]; then
+    echo "Prompt refused: $prompt takes $((${#text} + escapes)) characters on the Claude command line, and dispatch allows $limit for this launch. No worker was started. Put the long text in a file, and make the prompt tell the worker to read that file" >&2
+    exit 2
+  fi
+}
+if [ "$runner" = claude ] && [ "$read_only" = 0 ] && [ "$attach" = 0 ]; then
+  case "$OSTYPE" in msys*|cygwin*) claude_prompt_check ;; esac
+fi
+
 fi
 
 # A Windows batch wrapper re-parses its arguments through cmd.exe, so dispatch runs the

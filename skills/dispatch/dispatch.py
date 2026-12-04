@@ -105,6 +105,16 @@ NOTIFY_REFUSAL = (
 # as accepted-with-errors after a failed supervisor spawn, means no worker exists.
 OPENED_STATES = ("starting", "observed", "deadline")
 
+# On Windows, Claude's background daemon starts a writable session with the prompt as one
+# quoted argument on its command line, and Windows refuses a command line over 32,767
+# characters. A longer line fails every start with ENAMETOOLONG. The daemon restarts the
+# session every 10 seconds, and the launch still reads as started. The rest of that line
+# measured 331 characters for a 21-character name with no --add-dir. The reserve covers a
+# longer executable path, and the name and each --add-dir count on top of it.
+WINDOWS_COMMAND_LINE = 32767
+CLAUDE_COMMAND_RESERVE = 2048
+ADD_DIR_COST = 13
+
 
 def use_dispatch_cache_ttl():
     os.environ.setdefault(CACHE_TTL_ENV, DISPATCH_CACHE_TTL)
@@ -667,6 +677,43 @@ def finish_wait(launcher, cwd, launch_id, reply, report_text=True, deadline=None
     return 0 if reply.get("outcome") == "succeeded" and not exit_code else 1
 
 
+def utf16_length(text):
+    """The length Windows counts on a command line, in UTF-16 code units."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def claude_prompt_limit(name, add_dirs):
+    """The characters dispatch allows the prompt on a writable Claude session's command line."""
+    return (WINDOWS_COMMAND_LINE - CLAUDE_COMMAND_RESERVE - utf16_length(name)
+            - sum(utf16_length(directory) + ADD_DIR_COST for directory in add_dirs))
+
+
+def command_line_size(text):
+    """The characters a prompt takes as one quoted Windows argument. Quoting escapes each
+    quote, and doubles each run of backslashes that ends at a quote or at the closing quote."""
+    doubled = sum(len(run) for run in re.findall(r'\\+(?="|\Z)', text))
+    return utf16_length(text) + text.count('"') + doubled
+
+
+def claude_prompt_refusal(prompt_path, name, add_dirs):
+    """The refusal for a prompt too long for Claude's command line, or None. dispatch.sh
+    prints the same text. An unreadable file passes, and arc run refuses it as before."""
+    limit = claude_prompt_limit(name, add_dirs)
+    try:
+        # Each byte of UTF-8 text adds at most two characters, so a small file needs no read.
+        if os.path.getsize(prompt_path) * 2 <= limit:
+            return None
+        with open(prompt_path, "rb") as stream:
+            size = command_line_size(stream.read().decode("utf-8", errors="replace"))
+    except OSError:
+        return None
+    if size <= limit:
+        return None
+    return (f"Prompt refused: {prompt_path} takes {size} characters on the Claude command line, "
+            f"and dispatch allows {limit} for this launch. No worker was started. "
+            "Put the long text in a file, and make the prompt tell the worker to read that file")
+
+
 def run_standalone(args, launcher, cwd, prompt_path, name, log):
     if args.runner == "claude" and args.cache_ttl:
         os.environ[CACHE_TTL_ENV] = args.cache_ttl
@@ -905,6 +952,11 @@ def main(argv=None):
         return arc_result
     if arc_only:
         return 3
+    if os.name == "nt" and args.runner == "claude" and not args.read_only and not args.attach:
+        directories = [os.path.abspath(os.path.join(cwd, directory)) for directory in args.add_dir]
+        refusal = claude_prompt_refusal(prompt_path, name, directories)
+        if refusal:
+            die(refusal)
 
     arc_bin = resolve_bin("ARC_BIN", "arc")
     if not arc_bin:
