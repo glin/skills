@@ -29,6 +29,8 @@ A caller's rules source joins the built-in sources through the same ordered sele
 
 Runner-owned rules outrank every rule source. A rules source that turned off report-only or the exact-quote evidence would break the quote check and the candidate tree. A missing rules source stops the review, because a silent fallback runs the built-in rules and reports them as the caller's.
 
+A caller's source can give its main session a check that runs once for the whole change, such as a style pass. When reviewers skip nested checks and the runner does not claim the check, it runs nowhere and nobody reports the gap. The runner owns it, so exactly one session runs it.
+
 The prompt names every loaded source, so a report shows which rules it applied.
 
 The skill keeps the name `review`, because coordinators invoke it by name. A rename breaks every caller at once.
@@ -122,6 +124,8 @@ If every known gap counts as an exclusion, an implementer can remove unfinished 
 A belief in a plan does not authorize an exclusion, and an exclusion does not make a belief true. The template heading "Known gaps and authorized exclusions" keeps the two apart.
 
 A change to the coordinator alone leaves the reviewer template with a conflicting instruction, so it shares the rule with [orchestrate](../orchestrate/SKILL.md). The invitation to report other cases stops one exclusion from closing the whole area.
+
+An author who approves wording has not asked reviewers to stay quiet about it. A brief that lists approved wording as an exclusion makes reviewers drop real findings on that wording.
 ## Caller-owned comparison evidence
 
 A caller can retain prompts, rules, reports, and triage for its selected comparison recorder.
