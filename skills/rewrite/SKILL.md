@@ -78,7 +78,7 @@ A technical term or abbreviation that must stay gets a plain-words definition in
 
 ## Handing a rewrite to another model
 
-When another model does the rewrite pass, the prompt you write is the only rule set it gets.
+When another model does the rewrite pass, your prompt decides how it applies the rules. A model that loads the full rules still follows a one-line summary in the prompt over them.
 
 - Give the source, the reader, the destination, and the change the author asked for. Name the approved wording or decisions that must stay.
 - Tell the model to read the rule files by path. If it cannot reach them, quote each rule that applies in full, with its limits. Never compress them into a one-line summary, because a summary drops the limits that balance a rule.
