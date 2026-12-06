@@ -1,6 +1,6 @@
 ---
 name: pre-compact
-description: "Save conversation-only findings in durable local files before compaction. Use when asked to prepare for compaction, save state before compacting, or compact yourself. Preparation alone does not request compaction."
+description: "Save conversation-only findings and standing facts in durable local files before compaction. Use when asked to prepare for compaction, save state before compacting, or compact yourself. Preparation alone does not request compaction."
 ---
 
 # Pre-Compact
@@ -27,17 +27,20 @@ Scan the session for anything that exists only in the chat, not yet on disk or G
 - Open threads: unfinished decisions, deferred investigations, things waiting on the author.
 - Drafted-but-unposted artifacts (comments, issue bodies, PR text sitting in scratchpad).
 - Exact identifiers: PR/issue numbers, workflow run IDs, commit SHAs, file:line references, S3 keys, timestamps, test results.
+- Standing facts that only a summary holds, such as where a thing is and which thing is which. Each compaction shortens the summary, so a fact in no file gets lost.
 
 ### 2. Persist it
 
 - Use the existing project document or plan that owns the work. Follow `plan-files` for plan state and its repository conventions. Otherwise, use an existing project document or a durable local file when no convention applies.
 - Preserve exact numbers, IDs, paths, commit SHAs, decisions, and verified command output. Keep test results and their limitations together.
 - Save each exact draft in an owned durable file before summarizing it. Link that file from the document that tracks the work.
+- Keep standing facts in one short facts file in the project, never in memory, apart from any dated log. Add each fact from step 1 and edit corrected facts in place. Keep it short enough to read whole.
 
 ### 3. Write a resume block
 
 At the end of the durable doc, add a short "State for resuming" subsection so the next context can pick up without re-searching:
 
+- The facts file, when one exists. Name it first in the resume block and in any continuation instruction, so the next context reads it whole before the dated state.
 - Every live artifact with its identifier: PR #N at commit SHA, issue #N and its status, file paths, drafted-comment paths.
 - The open decisions and deferred work, each in one line.
 - Anything the author explicitly asked to do next or defer.
@@ -55,4 +58,4 @@ Report the durable file paths, live artifact state, and open threads in a few li
 
 ## Relationship to other skills
 
-The `reflect` skill proposes durable documentation updates from lessons learned. The `pre-compact` skill preserves this session's unfinished work before summarization.
+The `reflect` skill proposes durable documentation updates from lessons learned. The `pre-compact` skill preserves this session's unfinished work and standing facts before summarization.
