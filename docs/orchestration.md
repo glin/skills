@@ -140,7 +140,7 @@ The implementer uses named tests during edits and runs the declared iteration co
 - A continuing task adds its tree again without `-b`. That option refuses an existing branch.
 - Session scratch stays inside the worktree. A file in the shared temporary directory belongs to nobody.
 - A shared dependency link breaks before a manifest changes. An edit through a live link changes another worktree.
-- Only `remove-worktree.py` removes a worktree. On Windows, other removals followed dependency junctions and emptied the main checkout. The `keepalive-facts` run left scratch on disk because the agent reported that Windows denied access and stopped.
+- Only `remove-worktree.py` removes a worktree. On Windows, other removals followed dependency junctions and emptied the main checkout. The `keepalive-facts` run left scratch on disk because the agent reported that Windows denied access and stopped. Cleanup keeps nested clones to preserve their independent history, so create scratch checkouts with `git worktree add --detach`.
 - Close runs on every exit. Cleanup as the last step was skipped by every run that stopped or failed.
 - Branch deletion comes after tree removal. Git refuses to delete a branch that a worktree holds.
 
