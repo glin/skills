@@ -11,12 +11,19 @@ archive/<worktree folder name>-2, -3 and so on when that name holds another comm
 With --all, a worktree also needs a HEAD that the target branch contains and no Git
 activity within --idle-hours.
 
+Nested worktrees of the same repository go first, with the same checks and archive rule.
+The script keeps the outer worktree if it cannot remove a nested worktree.
+It removes an independent checkout if it is clean and the outer repository holds its HEAD
+and every local branch tip. --force skips those checks for independent checkouts.
+Git trusts each checkout path only for the command that uses it.
+
 Removal never follows a link. On Windows, `git worktree remove` and a recursive delete can
 walk through a directory junction and delete the files behind it. This script instead:
 
   1. refuses a worktree whose own path is a link,
   2. walks the tree with lstat, never descends into a symbolic link, junction or mount
-     point, and stops on any entry it cannot read or any nested Git checkout,
+     point, and stops on any entry it cannot read. On Windows it first tries to restore
+     access to entries inside the worktree that a local Codex sandbox account owns,
   3. records every file and directory below each external link target without following links.
      A target already missing at this point, such as a folder in a worktree that an earlier
      entry of the same run removed, is reported under missing_link_targets, and its link is
@@ -44,21 +51,24 @@ staged in the index never does, because the file can still be on disk as an igno
 With --target, the worktree's branch is then deleted with `git branch -d`, which keeps a
 branch that is not merged.
 
---dry-run reports every decision without changing anything. The report is JSON on stdout.
+--dry-run reports any access repair that would be needed and leaves the entry unread.
+The JSON report includes nested removals, checkout paths trusted by Git, and access repairs.
 Exit status: 0 when nothing failed, 1 when a removal failed, 2 for a usage or Git error.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import errno
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
 import time
-from typing import Callable
+from collections.abc import Callable, Iterable, Sequence
 
 # A Windows reparse tag with this bit set names another path: a symbolic link, a directory
 # junction or a volume mount point. Other reparse points, such as cloud placeholders, are
@@ -74,19 +84,30 @@ STARTED = "remove-worktree-started"
 # delete as ENOTEMPTY. POSIX reports a busy file as EBUSY and a held one as EPERM.
 TRANSIENT = frozenset((errno.EACCES, errno.EPERM, errno.EBUSY, errno.ENOTEMPTY))
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
+WINDOWS = os.name == "nt"
 
 
 class Refused(RuntimeError):
     """The removal stopped before it could lose data."""
 
 
+class Kept(Refused):
+    """The worktree needs attention before removal."""
+
+
+def git_path(path: str) -> str:
+    return os.path.abspath(path).replace(os.sep, "/")
+
+
 def git(directory: str, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
-        ["git", "--no-optional-locks", "-C", directory, *arguments],
+        ["git", "--no-optional-locks", "-c", f"safe.directory={git_path(directory)}",
+         "-C", directory, *arguments],
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
     )
     if check and result.returncode != 0:
         raise RuntimeError(f"git {' '.join(arguments)} failed: {result.stderr.strip()}")
@@ -100,6 +121,108 @@ def same_path(path: str) -> str:
 def inside(path: str, root: str) -> bool:
     path, root = same_path(path), same_path(root)
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def path_key(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def descendant(path: str, root: str) -> bool:
+    return path_key(path).startswith(path_key(root).rstrip(os.sep) + os.sep)
+
+
+def powershell_quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def windows_query(script: str, cwd: str, codex: str | None = None) -> str:
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    command = ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
+    if codex:
+        command = [codex, "sandbox", "--", *command]
+    result = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def windows_owner(path: str, codex: str | None = None) -> str:
+    script = f"$ErrorActionPreference = 'Stop'; (Get-Acl -LiteralPath {powershell_quote(path)}).Owner"
+    return windows_query(script, os.path.dirname(path), codex)
+
+
+def windows_sid(cwd: str) -> str:
+    return windows_query("[Security.Principal.WindowsIdentity]::GetCurrent().User.Value", cwd)
+
+
+class Access:
+    def __init__(self, root: str, dry_run: bool, repairs: list[dict]) -> None:
+        self.root = root
+        self.dry_run = dry_run
+        self.repairs = repairs
+
+    def read(self, operation: Callable, path: str):
+        try:
+            return operation(path)
+        except PermissionError:
+            if not WINDOWS or not descendant(path, self.root):
+                raise
+            self.repair(path)
+            try:
+                return operation(path)
+            except PermissionError as error:
+                repair = self.repairs[-1]
+                repair["action"] = "failed"
+                raise Kept(self.reason(repair, "access is still denied")) from error
+
+    @staticmethod
+    def reason(repair: dict, detail: str) -> str:
+        detail = detail[:1].upper() + detail[1:]
+        return (f"cannot read {repair['path']} (owner {repair['owner']}). {detail}. "
+                f"Run as the owner: {repair['command']}")
+
+    def repair(self, path: str) -> None:
+        path = os.path.normpath(path)
+        for repair in self.repairs:
+            if path_key(repair["path"]) == path_key(path):
+                repair["action"] = "failed"
+                raise Kept(self.reason(repair, "access is still denied"))
+        parent = os.path.dirname(path)
+        codex = shutil.which("codex")
+        owner = windows_owner(path)
+        if not owner and codex and not self.dry_run:
+            # An owner-only ACL can also prevent reading the owner.
+            owner = windows_owner(path, codex)
+        machine, _, account = owner.partition("\\")
+        sandbox_owner = (machine.casefold() == os.environ.get("COMPUTERNAME", "").casefold()
+                         and account.casefold().startswith("codexsandbox"))
+        sid = windows_sid(parent)
+        # Grant on this entry. The walk handles any child that still denies access.
+        grant = ["icacls", path, "/grant", f"*{sid}:(OI)(CI)F", "/C", "/L", "/Q"]
+        command = "icacls " + " ".join(powershell_quote(arg) for arg in grant[1:])
+        repair = {"path": path, "owner": owner or "unknown", "command": command,
+                  "cwd": parent, "action": "kept"}
+        self.repairs.append(repair)
+        if sandbox_owner:
+            repair["command"] = "codex sandbox -- " + command
+        if not sid:
+            raise Kept(f"cannot read {path} (owner {repair['owner']}). Cannot read your Windows SID.")
+        if not sandbox_owner:
+            raise Kept(self.reason(repair, "the owner is unknown"
+                                           if not owner else "the owner is outside the local Codex sandbox"))
+        if not codex:
+            raise Kept(self.reason(repair, "codex is missing from PATH"))
+        if self.dry_run:
+            repair["action"] = "would grant"
+            raise Kept(self.reason(repair, "dry run stopped at unreadable content"))
+        try:
+            result = subprocess.run([codex, "sandbox", "--", *grant], cwd=parent,
+                                    capture_output=True, text=True)
+        except OSError as error:
+            repair["action"] = "failed"
+            raise Kept(self.reason(repair, str(error))) from error
+        if result.returncode != 0:
+            repair["action"] = "failed"
+            raise Kept(self.reason(repair, "the access grant failed"))
+        repair["action"] = "granted"
 
 
 def registered_worktrees(repository: str) -> list[dict]:
@@ -150,33 +273,35 @@ class Scan:
         self.directories: list[str] = []
         self.identities: dict[str, tuple[int, int]] = {}
         self.files: dict[str, list[str]] = {}
+        self.markers: dict[str, str] = {}
 
 
-def walk(root: str) -> Scan:
-    """Record the links, directories and files under root, without following a link.
-
-    Any entry that cannot be read stops the walk.
-    """
+def walk(root: str, access: Access, skip: set[str] = frozenset()) -> Scan:
+    """Record entries under root without entering links or the listed worktrees."""
     info = check_root(root)
     scan = Scan()
     scan.directories.append(root)
     scan.identities[root] = identity(info)
-    pending = [root]
+    pending = [(root, False)]
     while pending:
-        directory = pending.pop()
+        directory, in_metadata = pending.pop()
+        confirm_directory(directory, scan.identities[directory])
         try:
-            names = sorted(os.listdir(directory))
+            names = sorted(access.read(os.listdir, directory))
         except OSError as error:
             raise Refused(f"cannot read {directory}: {error}") from error
         files = scan.files.setdefault(directory, [])
         for name in names:
             path = os.path.join(directory, name)
-            if name.casefold() == ".git" and directory != root:
-                raise Refused(f"it contains a nested Git checkout: {directory}")
+            marker = not in_metadata and name.casefold() == ".git"
             try:
-                entry = os.lstat(path)
+                entry = access.read(os.lstat, path)
             except OSError as error:
                 raise Refused(f"cannot read {path}: {error}") from error
+            if marker:
+                if is_link(entry) or directory in scan.markers:
+                    raise Refused(f"cannot check Git files at {path}")
+                scan.markers[directory] = path
             if is_link(entry):
                 scan.links.append(path)
             elif stat.S_ISDIR(entry.st_mode):
@@ -184,7 +309,8 @@ def walk(root: str) -> Scan:
                     raise Refused(f"{path} is a mount point")
                 scan.directories.append(path)
                 scan.identities[path] = identity(entry)
-                pending.append(path)
+                if path_key(path) not in skip:
+                    pending.append((path, in_metadata or marker))
             else:
                 files.append(name)
     scan.links.sort()
@@ -310,6 +436,17 @@ def confirm_directory(directory: str, expected: tuple[int, int]) -> None:
         raise Refused(f"{directory} changed during removal and can now lead outside the worktree")
 
 
+def confirm_path(root: str, path: str, scan: Scan) -> None:
+    directories = [path]
+    while path != root:
+        path = os.path.dirname(path)
+        if path not in scan.identities:
+            raise Refused(f"cannot confirm the path to {directories[0]}")
+        directories.append(path)
+    for directory in reversed(directories):
+        confirm_directory(directory, scan.identities[directory])
+
+
 def delete_contents(root: str, scan: Scan, waits: Waits) -> None:
     """Delete the scanned tree bottom-up, with the worktree's .git last."""
     marker_names = scan.files.get(root, ()) + [
@@ -345,25 +482,25 @@ def delete_contents(root: str, scan: Scan, waits: Waits) -> None:
     retried(os.rmdir, root, waits)
 
 
-def delete_tree(root: str, before_delete: Callable[[list[str]], None] | None = None) -> dict:
+def delete_tree(root: str, access: Access, first: Scan,
+                before_delete: Callable[[Scan], None]) -> dict:
     """Unlink every link under root, then delete root without following anything.
 
     before_delete runs after the links are gone and before the first file is deleted. It
-    receives the links, and it stops the removal by raising.
+    receives the scan, and it stops the removal by raising.
     """
-    first = walk(root)
     present, missing = external_targets(root, first.links)
     # A target that existed here must keep its entries through every later check.
     targets = {target: target_state(target) for target in present}
     waits = Waits()
     for link in first.links:
+        confirm_path(root, os.path.dirname(link), first)
         retried(unlink, link, waits)
-    scan = walk(root)
+    scan = walk(root, access)
     if scan.links:
         raise Refused("a link survived unlinking: " + ", ".join(scan.links))
     check_targets(targets, "after unlinking")
-    if before_delete:
-        before_delete(first.links)
+    before_delete(scan)
     check_targets(targets, "before deleting files")
     delete_contents(root, scan, waits)
     check_targets(targets, "after the delete")
@@ -374,11 +511,9 @@ def delete_tree(root: str, before_delete: Callable[[list[str]], None] | None = N
     }
 
 
-def changed_paths(path: str, ignored: set[str] = frozenset()) -> list[tuple[str, str]]:
-    """Return the status code and path of each uncommitted or untracked path in a worktree.
-
-    Paths in ignored are left out.
-    """
+def changed_paths(path: str, ignored: set[str] = frozenset(),
+                  scratch: set[str] = frozenset()) -> list[tuple[str, str]]:
+    """Return changed paths, excluding removed links and untracked nested checkouts."""
     fields = git(path, "status", "--porcelain", "-z", "--untracked-files=all").stdout.split("\0")
     changed: list[tuple[str, str]] = []
     index = 0
@@ -390,12 +525,17 @@ def changed_paths(path: str, ignored: set[str] = frozenset()) -> list[tuple[str,
         if field[0] in "RC":
             index += 1
         name = field[3:]
-        if name.rstrip("/") not in ignored:
-            changed.append((field[:2], name))
+        code = field[:2]
+        if name.rstrip("/") in ignored:
+            continue
+        if code == "??" and any(name.rstrip("/") == root or name.startswith(root + "/") for root in scratch):
+            continue
+        changed.append((code, name))
     return changed
 
 
-def unsaved_paths(path: str, git_dir: str, ignored: set[str] = frozenset()) -> list[str]:
+def unsaved_paths(path: str, git_dir: str, ignored: set[str] = frozenset(),
+                  scratch: set[str] = frozenset()) -> list[str]:
     """Return the changed paths in a worktree that removing it would lose.
 
     A removal that stopped part way leaves tracked files deleted from disk, and leaves the
@@ -403,7 +543,7 @@ def unsaved_paths(path: str, git_dir: str, ignored: set[str] = frozenset()) -> l
     nothing is returned. The removal archived an unbranched HEAD before it deleted anything,
     so a branch holds each deleted file.
     """
-    changed = changed_paths(path, ignored)
+    changed = changed_paths(path, ignored, scratch)
     finishing = os.path.exists(os.path.join(git_dir, STARTED))
     if changed and finishing and all(code == " D" for code, _ in changed):
         return []
@@ -437,29 +577,63 @@ def archive_name(repository: str, entry: dict) -> str:
     return name
 
 
-def nested_worktree(repository: str, path: str) -> str | None:
-    root = same_path(path)
-    for entry in registered_worktrees(repository):
-        other = same_path(entry["path"])
-        if other != root and inside(other, root):
-            return entry["path"]
-    return None
+def nested_worktrees(entries: list[dict], root: str) -> list[dict]:
+    descendants = [entry for entry in entries if descendant(entry["path"], root)]
+    children: list[dict] = []
+    for entry in sorted(descendants, key=lambda item: path_key(item["path"])):
+        if not any(descendant(entry["path"], child["path"]) for child in children):
+            children.append(entry)
+    return children
 
 
-def keep_reason(repository: str, arguments: argparse.Namespace, entry: dict) -> str | None:
+def relative_paths(paths: Iterable[str], root: str) -> set[str]:
+    return {os.path.relpath(path, root).replace(os.sep, "/") for path in paths if descendant(path, root)}
+
+
+def check_repositories(repository: str, root: str, scan: Scan, children: list[str],
+                       record: dict, force: bool, links: Sequence[str] = ()) -> None:
+    nested = [path for path in scan.markers if path != root]
+    for path in reversed(nested):
+        marker = scan.markers[path]
+        item = record["nested_repositories"].setdefault(path, {"action": "kept"})
+        if marker not in scan.identities:
+            raise Refused(f"it contains a nested Git checkout with external Git files at {path}")
+        confirm_path(root, marker, scan)
+        if git_path(path) not in record["safe_directories"]:
+            record["safe_directories"].append(git_path(path))
+        git_dir, top = git(path, "rev-parse", "--absolute-git-dir", "--show-toplevel").stdout.splitlines()
+        if path_key(git_dir) != path_key(marker) or path_key(top) != path_key(path):
+            raise Refused(f"cannot check the nested repository at {path}")
+        if len(registered_worktrees(path)) > 1:
+            raise Kept(f"the nested repository at {path} has linked worktrees")
+        if force:
+            item.update(action="checked", forced=True)
+            continue
+        busy = [name for name in IN_PROGRESS if os.path.exists(os.path.join(git_dir, name))]
+        if busy:
+            raise Kept(f"the nested repository at {path} has an operation in progress")
+        changed = unsaved_paths(path, git_dir, relative_paths(links, path),
+                                relative_paths(nested + children, path))
+        if changed:
+            raise Kept(f"the nested repository at {path} holds uncommitted or untracked files: "
+                       + ", ".join(changed))
+        head = git(path, "rev-parse", "--verify", "HEAD", check=False)
+        if head.returncode:
+            raise Kept(f"the nested repository at {path} has no HEAD commit")
+        tips = git(path, "for-each-ref", "--format=%(objectname)", "refs/heads").stdout.splitlines()
+        commits = list(dict.fromkeys([head.stdout.strip(), *tips]))
+        for commit in commits:
+            if git(repository, "--no-replace-objects", "cat-file", "-e",
+                   f"{commit}^{{commit}}", check=False).returncode:
+                item["missing_commit"] = commit
+                raise Kept(f"the nested repository at {path} has commit {commit}, "
+                           "which the outer repository lacks")
+        item.update(action="checked", commits=commits)
+
+
+def keep_reason(repository: str, arguments: argparse.Namespace, entry: dict, git_dir: str,
+                scratch: set[str]) -> str | None:
     path = entry["path"]
-    nested = nested_worktree(repository, path)
-    if nested:
-        return f"it contains another registered worktree: {nested}"
-    if entry["prunable"] or not os.path.isdir(path):
-        return "its directory is missing, so git worktree prune owns it"
-    if entry["locked"]:
-        return "it is locked"
-    if not entry["head"]:
-        return "it has no HEAD commit"
-    if arguments.all:
-        walk(path)
-    git_dir = git(path, "rev-parse", "--absolute-git-dir").stdout.strip()
     if arguments.idle_hours is not None:
         idle = (time.time() - last_activity(git_dir)) / 3600
         if idle < arguments.idle_hours:
@@ -475,8 +649,10 @@ def keep_reason(repository: str, arguments: argparse.Namespace, entry: dict) -> 
         name = archive_name(repository, entry)
         if git(repository, "check-ref-format", "--branch", name, check=False).returncode:
             return f"its HEAD is on no branch, and {name} is not a valid branch name"
-    if not arguments.force and unsaved_paths(path, git_dir):
-        return "it holds uncommitted or untracked files"
+    if not arguments.force:
+        changed = unsaved_paths(path, git_dir, scratch=scratch)
+        if changed:
+            return "it holds uncommitted or untracked files: " + ", ".join(changed)
     return None
 
 
@@ -484,44 +660,101 @@ def carried(repository: str, head: str) -> bool:
     return bool(git(repository, "branch", "--contains", head, "--format=%(refname:short)").stdout.strip())
 
 
-def remove(repository: str, arguments: argparse.Namespace, entry: dict, record: dict) -> None:
+def remove(repository: str, arguments: argparse.Namespace, entry: dict, record: dict,
+           git_dir: str, access: Access, scan: Scan) -> None:
     path = entry["path"]
-    nested = nested_worktree(repository, path)
-    if nested:
-        raise Refused(f"it contains another registered worktree: {nested}")
-    check_root(path)
-    walk(path)
     if not carried(repository, entry["head"]):
         name = archive_name(repository, entry)
         git(repository, "branch", name, entry["head"])
         record["archived_as"] = name
-    git_dir = git(path, "rev-parse", "--absolute-git-dir").stdout.strip()
 
-    def unchanged(links: list[str]) -> None:
-        # The checks in keep_reason ran before both walks. A commit or a saved file since then
-        # is still only in this tree, so check again just before the first delete.
+    def unchanged(after: Scan) -> None:
         kept = "so the tree was kept without its dependency links"
         head = git(path, "rev-parse", "HEAD").stdout.strip()
         if head != entry["head"]:
             raise Refused(f"its HEAD moved to {head} during removal, {kept}")
+        if scan.markers != after.markers or nested_worktrees(registered_worktrees(repository), path):
+            raise Refused(f"the Git checkouts inside {path} changed during removal")
+        check_repositories(repository, path, after, [], record, arguments.force, scan.links)
         if not arguments.force:
-            ignored = {os.path.relpath(link, path).replace(os.sep, "/") for link in links}
-            changed = unsaved_paths(path, git_dir, ignored)
+            changed = unsaved_paths(path, git_dir, relative_paths(scan.links, path),
+                                    relative_paths(after.markers, path))
             if changed:
                 raise Refused(f"{', '.join(changed)} changed during removal, {kept}")
-        # git worktree prune deletes git_dir with this file once the tree is gone. A run that
-        # fails part way leaves it for the next run.
         with open(os.path.join(git_dir, STARTED), "w", encoding="utf-8") as started:
             started.write(entry["head"] + "\n")
 
-    record.update(delete_tree(path, unchanged))
+    record.update(delete_tree(path, access, scan, unchanged))
+    for item in record["nested_repositories"].values():
+        item["action"] = "removed"
     git(repository, "worktree", "prune")
-    if any(same_path(item["path"]) == same_path(path) for item in registered_worktrees(repository)):
+    if any(path_key(item["path"]) == path_key(path) for item in registered_worktrees(repository)):
         raise Refused(f"git worktree prune left {path} registered")
     record["action"] = "removed"
     if arguments.target and entry["branch"] and entry["branch"] != arguments.target:
         deleted = git(repository, "branch", "-d", entry["branch"], check=False)
         record["branch_result"] = "deleted" if deleted.returncode == 0 else "kept, not merged"
+
+
+def process(repository: str, common_dir: str, arguments: argparse.Namespace, entry: dict,
+            entries: list[dict], processed: dict[str, dict]) -> dict:
+    path = entry["path"]
+    key = path_key(path)
+    if key in processed:
+        return processed[key]
+    record = {"path": path, "branch": entry["branch"], "nested_worktrees": [],
+              "nested_repositories": {}, "access_repairs": [], "safe_directories": [git_path(repository)]}
+    processed[key] = record
+    access = Access(path, arguments.dry_run, record["access_repairs"])
+    try:
+        if entry["prunable"] or not os.path.lexists(path):
+            raise Kept("its directory is missing, so git worktree prune owns it")
+        if entry["locked"]:
+            raise Kept("it is locked")
+        if not entry["head"]:
+            raise Kept("it has no HEAD commit")
+        children = nested_worktrees(entries, path)
+        child_paths = [os.path.normpath(child["path"]) for child in children]
+        scan = walk(path, access, {path_key(child) for child in child_paths})
+        if path not in scan.markers:
+            raise Kept(f"cannot find the Git files at {path}")
+        record["safe_directories"].append(git_path(path))
+        git_dir, common = git(path, "rev-parse", "--path-format=absolute", "--absolute-git-dir",
+                             "--git-common-dir").stdout.splitlines()
+        if path_key(common) != path_key(common_dir):
+            raise Kept(f"{path} belongs to another repository")
+        scratch = relative_paths([*scan.markers, *child_paths], path)
+        reason = keep_reason(repository, arguments, entry, git_dir, scratch)
+        if reason:
+            raise Kept(reason)
+        check_repositories(repository, path, scan, child_paths, record, arguments.force)
+        found = {path_key(directory): directory for directory in scan.identities}
+        for child in children:
+            directory = found.get(path_key(child["path"]))
+            if not directory:
+                raise Kept(f"cannot reach the nested worktree at {child['path']} without following a link")
+            confirm_path(path, directory, scan)
+            result = process(repository, common_dir, arguments, child, entries, processed)
+            record["nested_worktrees"].append(result)
+            if result["action"] not in ("removed", "would remove"):
+                raise Kept(f"the nested worktree at {result['path']} was kept. {result['reason']}")
+        if arguments.dry_run:
+            missing = external_targets(path, scan.links)[1]
+            record.update(action="would remove", links=scan.links, missing_link_targets=missing)
+            for item in record["nested_repositories"].values():
+                item["action"] = "would remove"
+            if not carried(repository, entry["head"]):
+                record["would_archive_as"] = archive_name(repository, entry)
+        else:
+            if children:
+                scan = walk(path, access)
+                check_repositories(repository, path, scan, [], record, arguments.force)
+            remove(repository, arguments, entry, record, git_dir, access, scan)
+    except Kept as error:
+        record.update(action="kept", reason=str(error))
+    except (OSError, RuntimeError) as error:
+        record.update(action="failed", reason=str(error))
+    return record
 
 
 def run(argv: list[str] | None = None) -> tuple[int, dict]:
@@ -545,6 +778,8 @@ def run(argv: list[str] | None = None) -> tuple[int, dict]:
         if arguments.target:
             git(arguments.repository, "rev-parse", "--verify", f"refs/heads/{arguments.target}")
         entries = registered_worktrees(arguments.repository)
+        common_dir = git(arguments.repository, "rev-parse", "--path-format=absolute",
+                         "--git-common-dir").stdout.strip()
     except RuntimeError as error:
         return 2, {"error": str(error)}
 
@@ -562,31 +797,11 @@ def run(argv: list[str] | None = None) -> tuple[int, dict]:
             else:
                 chosen.append(entry)
 
-    failed = False
+    repository = entries[0]["path"]
+    processed: dict[str, dict] = {}
     for entry in chosen:
-        record: dict = {"path": entry["path"], "branch": entry["branch"]}
-        try:
-            reason = keep_reason(arguments.repository, arguments, entry)
-        except RuntimeError as error:
-            reason = str(error)
-        if reason:
-            record.update(action="kept", reason=reason)
-        elif arguments.dry_run:
-            try:
-                links = walk(entry["path"]).links
-                missing = external_targets(entry["path"], links)[1]
-                record.update(action="would remove", links=links, missing_link_targets=missing)
-                if not carried(arguments.repository, entry["head"]):
-                    record["would_archive_as"] = archive_name(arguments.repository, entry)
-            except (OSError, RuntimeError) as error:
-                record.update(action="kept", reason=str(error))
-        else:
-            try:
-                remove(arguments.repository, arguments, entry, record)
-            except (OSError, RuntimeError) as error:
-                record.update(action="failed", reason=str(error))
-                failed = True
-        report.append(record)
+        report.append(process(repository, common_dir, arguments, entry, entries[1:], processed))
+    failed = any(record["action"] == "failed" for record in processed.values())
 
     counts: dict[str, int] = {}
     for record in report:
