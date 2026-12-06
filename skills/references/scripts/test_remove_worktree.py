@@ -256,78 +256,167 @@ class RemoveWorktreeTests(unittest.TestCase):
         self.assertEqual(count_all(self.shared), self.shared_count)
 
     def clone_inside(self) -> str:
-        inner = os.path.join(self.tree, "independent")
+        inner = os.path.join(self.tree, "scratch", "independent")
+        os.makedirs(os.path.dirname(inner))
         git(self.repository, "clone", "-q", self.repository, inner)
         return inner
 
-    def test_removes_a_clean_nested_repository_with_shared_commits_and_links(self) -> None:
+    def test_removes_the_parent_when_the_caller_names_the_child_first(self) -> None:
+        self.add_tree("-b", "topic")
+        child = os.path.join(self.tree, "child")
+        self.add_tree("--detach", path=child)
+        code, report = self.run_script(child, self.tree)
+        self.assertEqual(code, 0, report)
+        first, parent = report["worktrees"]
+        self.assertEqual([first["action"], parent["action"]], ["removed", "removed"], report)
+        self.assertEqual(parent["nested_worktrees"], [first])
+        self.assertEqual(self.registered(), [same(self.repository)])
+
+    def test_all_removes_the_parent_when_git_lists_the_child_first(self) -> None:
+        self.add_tree("-b", "topic")
+        child = os.path.join(self.tree, "child")
+        self.add_tree("--detach", path=child)
+        registered_worktrees = remove_worktree.registered_worktrees
+
+        def child_first(repository):
+            main, *linked = registered_worktrees(repository)
+            return [main, *sorted(linked, key=lambda entry: same(entry["path"]) != same(child))]
+
+        with mock.patch.object(remove_worktree, "registered_worktrees", child_first):
+            code, report = self.run_in_process("--all", "--target", "main", "--idle-hours", "0")
+        self.assertEqual(code, 0, report)
+        first, parent = report["worktrees"]
+        self.assertEqual(same(first["path"]), same(child))
+        self.assertEqual([first["action"], parent["action"]], ["removed", "removed"], report)
+        self.assertEqual(parent["nested_worktrees"], [first])
+        self.assertEqual(self.registered(), [same(self.repository)])
+
+    def test_a_missing_locked_child_does_not_keep_its_parent(self) -> None:
+        self.add_tree("-b", "topic")
+        child = os.path.join(self.tree, "child")
+        git(self.repository, "worktree", "add", "-q", "--detach", child)
+        git(self.repository, "worktree", "lock", child)
+        os.rename(child, os.path.join(self.root, "moved"))
+        code, report = self.run_script(self.tree)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["worktrees"][0]["action"], "removed", report)
+        self.assertFalse(os.path.exists(self.tree))
+
+    def test_a_prunable_child_registration_does_not_keep_its_parent(self) -> None:
+        self.add_tree("-b", "topic")
+        child = os.path.join(self.tree, "child")
+        git(self.repository, "worktree", "add", "-q", "--detach", child)
+        os.rename(child, os.path.join(self.root, "moved"))
+        os.mkdir(child)
+        self.assertIn("prunable", git(self.repository, "worktree", "list", "--porcelain"))
+        code, report = self.run_script(self.tree)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["worktrees"][0]["action"], "removed", report)
+        self.assertFalse(os.path.exists(self.tree))
+
+    def test_dry_run_reserves_distinct_archive_names_for_detached_children(self) -> None:
+        self.add_tree("-b", "topic")
+        children = [os.path.join(self.tree, folder, "build") for folder in ("first", "second")]
+        heads = []
+        for index, child in enumerate(children):
+            git(self.repository, "worktree", "add", "-q", "--detach", child)
+            git(child, "commit", "-q", "--allow-empty", "-m", f"detached child {index}")
+            heads.append(git(child, "rev-parse", "HEAD"))
+        expected = ["archive/build", "archive/build-2"]
+        for options, key in ((("--dry-run",), "would_archive_as"), ((), "archived_as")):
+            with self.subTest(options=options):
+                code, report = self.run_script(*options, self.tree)
+                self.assertEqual(code, 0, report)
+                outer, = report["worktrees"]
+                self.assertEqual([item[key] for item in outer["nested_worktrees"]], expected)
+        self.assertEqual([git(self.repository, "rev-parse", name) for name in expected], heads)
+
+    def test_keeps_a_clean_independent_repository_with_its_history(self) -> None:
+        self.add_tree("-b", "topic")
+        inner = self.clone_inside()
+        for options in (("--dry-run",), ()):
+            with self.subTest(options=options):
+                code, report = self.run_script(*options, self.tree)
+                self.assertEqual(code, 0, report)
+                outer, = report["worktrees"]
+                self.assertEqual(outer["action"], "kept", report)
+                self.assertIn(same(inner), same(outer["reason"]))
+                self.assertIn("--force deletes it with its whole history", outer["reason"])
+                self.assertEqual(list(outer["nested_repositories"].values()), [{"action": "kept"}])
+                self.assertTrue(os.path.isdir(os.path.join(inner, ".git")))
+                self.assertTrue(os.path.lexists(os.path.join(self.tree, "deps")))
+
+    def test_force_removes_an_independent_repository_and_preserves_its_link_target(self) -> None:
         self.add_tree("-b", "topic")
         inner = self.clone_inside()
         link = os.path.join(inner, "deps")
         make_link(link, self.shared)
-        head = git(inner, "rev-parse", "HEAD")
+        write(os.path.join(inner, "unsaved.txt"), "discard on force")
         for options, action in ((("--dry-run",), "would remove"), ((), "removed")):
             with self.subTest(action=action):
-                code, report = self.run_script(*options, self.tree)
+                code, report = self.run_script("--force", *options, self.tree)
                 self.assertEqual(code, 0, report)
                 outer, = report["worktrees"]
-                nested, = outer["nested_repositories"].values()
-                self.assertEqual(nested, {"action": action, "commits": [head]})
                 self.assertEqual(outer["action"], action)
+                self.assertEqual(list(outer["nested_repositories"].values()),
+                                 [{"action": action, "forced": True}])
                 self.assertIn(same(link), [same(path) for path in outer["links"]])
                 self.assertEqual(os.path.isdir(inner), bool(options))
         self.assertEqual(count_all(self.shared), self.shared_count)
 
-    def test_keeps_a_nested_repository_with_an_unshared_branch_tip_or_head(self) -> None:
+    def test_runs_no_git_command_inside_an_independent_repository(self) -> None:
         self.add_tree("-b", "topic")
         inner = self.clone_inside()
-        git(inner, "switch", "-q", "-c", "local")
-        write(os.path.join(inner, "local.txt"), "only here")
-        git(inner, "add", "local.txt")
-        git(inner, "commit", "-q", "-m", "local work")
-        commit = git(inner, "rev-parse", "HEAD")
-        git(inner, "switch", "-q", "main")
-        for _ in range(2):
-            code, report = self.run_script(self.tree)
-            self.assertEqual(code, 0, report)
-            outer, = report["worktrees"]
-            nested, = outer["nested_repositories"].values()
-            self.assertEqual(nested, {"action": "kept", "missing_commit": commit})
-            self.assertIn(same(inner), same(outer["reason"]))
-            self.assertIn(commit, outer["reason"])
-            git(inner, "switch", "-q", "--detach", commit)
-            if git(inner, "branch", "--list", "local"):
-                git(inner, "branch", "-D", "local")
-        code, report = self.run_script("--force", self.tree)
-        self.assertEqual(code, 0, report)
-        nested, = report["worktrees"][0]["nested_repositories"].values()
-        self.assertEqual(nested, {"action": "removed", "forced": True})
-        self.assertFalse(os.path.exists(inner))
+        run = subprocess.run
 
-    def test_keeps_a_nested_repository_with_unsaved_work(self) -> None:
-        self.add_tree("-b", "topic")
-        inner = self.clone_inside()
-        saved = write(os.path.join(inner, "unsaved.txt"), "keep")
-        code, report = self.run_script(self.tree)
-        self.assertEqual(code, 0, report)
-        self.assertEqual(report["worktrees"][0]["action"], "kept")
-        self.assertIn("uncommitted or untracked", report["worktrees"][0]["reason"])
-        self.assertTrue(os.path.isfile(saved))
+        def record_git(command, **options):
+            directory = command[command.index("-C") + 1]
+            self.assertFalse(remove_worktree.inside(directory, inner), command)
+            return run(command, **options)
 
-    def test_refuses_a_nested_linked_worktree_from_another_repository(self) -> None:
+        with mock.patch.object(remove_worktree.subprocess, "run", record_git):
+            for options, action in (((), "kept"), (("--dry-run",), "kept"),
+                                    (("--force", "--dry-run"), "would remove"), (("--force",), "removed")):
+                with self.subTest(options=options):
+                    code, report = self.run_in_process(*options, self.tree)
+                    self.assertEqual(code, 0, report)
+                    self.assertEqual(report["worktrees"][0]["action"], action, report)
+
+    def test_keeps_an_independent_gitfile_until_forced(self) -> None:
         self.add_tree("-b", "topic")
         other = os.path.join(self.root, "other")
-        os.mkdir(other)
-        git(other, "init", "-q", "-b", "main")
-        write(os.path.join(other, "committed.txt"))
-        git(other, "add", "committed.txt")
-        git(other, "commit", "-q", "-m", "other repository")
+        git(self.repository, "clone", "-q", self.repository, other)
         inner = os.path.join(self.tree, "scratch", "inner")
         git(other, "worktree", "add", "-q", "-b", "inner", inner)
-        saved = write(os.path.join(inner, "unsaved.txt"), "keep")
         code, report = self.run_script(self.tree)
-        self.assert_kept_intact(code, report, "nested Git checkout")
-        self.assertTrue(os.path.isfile(saved))
+        self.assertEqual(code, 0, report)
+        outer, = report["worktrees"]
+        self.assertEqual(outer["action"], "kept", report)
+        self.assertIn(same(inner), same(outer["reason"]))
+        code, report = self.run_script("--force", self.tree)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["worktrees"][0]["action"], "removed")
+        self.assertFalse(os.path.exists(inner))
+        self.assertEqual(git(other, "rev-parse", "inner"), git(self.repository, "rev-parse", "main"))
+
+    def test_does_not_trust_a_clone_at_an_old_nested_registration(self) -> None:
+        self.add_tree("-b", "topic")
+        child = os.path.join(self.tree, "child")
+        git(self.repository, "worktree", "add", "-q", "--detach", child)
+        os.rename(child, os.path.join(self.root, "moved"))
+        git(self.repository, "clone", "-q", self.repository, child)
+        run = subprocess.run
+
+        def record_git(command, **options):
+            self.assertNotEqual(same(command[command.index("-C") + 1]), same(child), command)
+            return run(command, **options)
+
+        with mock.patch.object(remove_worktree.subprocess, "run", record_git):
+            code, report = self.run_in_process(self.tree)
+        self.assertEqual(code, 0, report)
+        outer, = report["worktrees"]
+        self.assertEqual(outer["action"], "kept", report)
+        self.assertTrue(os.path.isdir(os.path.join(child, ".git")))
 
     def test_refuses_a_nested_checkout_with_uppercase_git_metadata(self) -> None:
         self.add_tree("-b", "topic")
@@ -341,7 +430,8 @@ class RemoveWorktreeTests(unittest.TestCase):
         saved = write(os.path.join(inner, "unsaved.txt"), "keep")
         code, report = self.run_script(self.tree)
         outer, = report["worktrees"]
-        self.assertIn(outer["action"], ("kept", "failed"))
+        self.assertEqual(code, 0, report)
+        self.assertEqual(outer["action"], "kept", report)
         self.assertIn(same(inner), same(outer["reason"]))
         self.assertTrue(os.path.isfile(saved))
 
@@ -356,7 +446,7 @@ class RemoveWorktreeTests(unittest.TestCase):
         code, report = self.run_script(self.tree)
         self.assertEqual(code, 0, report)
         self.assertEqual(report["worktrees"][0]["action"], "kept")
-        self.assertIn("has no HEAD commit", report["worktrees"][0]["reason"])
+        self.assertIn("independent Git checkout", report["worktrees"][0]["reason"])
         archived = subprocess.run(
             ["git", "-C", self.repository, "rev-parse", "--verify", "refs/heads/archive/run-one"],
             capture_output=True,
@@ -374,6 +464,10 @@ class RemoveWorktreeTests(unittest.TestCase):
             return scandir(path)
 
         with mock.patch.object(remove_worktree.os, "scandir", unreadable):
+            code, report = self.run_in_process("--dry-run", self.tree)
+            self.assertEqual(code, 0, report)
+            self.assertEqual(report["worktrees"][0]["action"], "kept", report)
+            self.assertIn("cannot read linked target", report["worktrees"][0]["reason"])
             code, report = self.run_in_process(self.tree)
         self.assert_kept_intact(code, report, "cannot read linked target")
         self.assertTrue(os.path.lexists(link))
@@ -577,6 +671,13 @@ class RemoveWorktreeTests(unittest.TestCase):
             mock.patch.object(remove_worktree, "WINDOWS", False),
             mock.patch.object(remove_worktree.os, "listdir", refuse_hidden),
         ):
+            for options in (("--dry-run", self.tree), ("--all", "--target", "main", "--idle-hours", "0")):
+                with self.subTest(options=options):
+                    code, report = self.run_in_process(*options)
+                    self.assertEqual(code, 0, report)
+                    outer, = report["worktrees"]
+                    self.assertEqual(outer["action"], "kept", report)
+                    self.assertIn("cannot read", outer["reason"])
             code, report = self.run_in_process(self.tree)
         self.assert_kept_intact(code, report, "cannot read")
         self.assertTrue(os.path.isfile(sibling))
@@ -597,6 +698,9 @@ class RemoveWorktreeTests(unittest.TestCase):
             path = os.path.abspath(directory).replace(os.sep, "/")
             if "-c" not in command or command[command.index("-c") + 1] != f"safe.directory={path}":
                 return subprocess.CompletedProcess(command, 128, "", "dubious ownership")
+            if same(directory) == same(inner):
+                self.assertIn("core.fsmonitor=false",
+                              [command[index + 1] for index, flag in enumerate(command) if flag == "-c"])
             trusted.add(same(path))
             return run(command, **options)
 
@@ -683,14 +787,39 @@ class RemoveWorktreeTests(unittest.TestCase):
         self.assertIn(repair["path"], outer["reason"])
         self.assertIn(owner, outer["reason"])
         self.assertIn(repair["command"], outer["reason"])
+        self.assertIn(f"PowerShell from {remove_worktree.powershell_quote(repair['cwd'])}.\n"
+                      + repair["command"], outer["reason"])
         self.assertIn(message, outer["reason"].lower())
         self.assertTrue(os.path.isdir(hidden))
         self.assertTrue(os.path.lexists(os.path.join(self.tree, "deps")))
 
     def test_dry_run_reports_the_grant_without_running_it(self) -> None:
         owner = r"TESTPC\CodexSandboxOffline"
-        result = self.access_case(owner, "codex", None, "--dry-run")
-        self.assert_access_kept(result, "would grant", owner, "codex sandbox -- icacls")
+        result = self.access_case(owner, "codex", None, "--dry-run", owner_visible=False)
+        self.assert_access_kept(result, "would grant", owner, "codex sandbox '--' icacls")
+
+    def test_keeps_a_recently_used_tree_without_granting_access(self) -> None:
+        owner = r"TESTPC\CodexSandboxOffline"
+        hidden, _, code, report = self.access_case(owner, "codex", None, "--idle-hours", "24")
+        self.assertEqual(code, 0, report)
+        outer, = report["worktrees"]
+        self.assertEqual(outer["action"], "kept", report)
+        self.assertIn("Git touched it", outer["reason"])
+        self.assertEqual(outer["access_repairs"], [])
+        self.assertTrue(os.path.isdir(hidden))
+
+    def test_access_never_grants_on_an_entry_outside_the_tree(self) -> None:
+        repairs = []
+        access = remove_worktree.Access(self.tree, False, repairs)
+        with (
+            mock.patch.object(remove_worktree, "WINDOWS", True),
+            mock.patch.object(remove_worktree, "windows_owner",
+                              side_effect=AssertionError("tried to look up the owner outside the tree")) as lookup,
+        ):
+            with self.assertRaises(PermissionError):
+                access.read(mock.Mock(side_effect=PermissionError), self.shared)
+        lookup.assert_not_called()
+        self.assertEqual(repairs, [])
 
     def test_keeps_unreadable_scratch_owned_by_another_account(self) -> None:
         owner = r"TESTPC\OtherUser"
@@ -762,6 +891,37 @@ class RemoveWorktreeTests(unittest.TestCase):
             code, report = self.run_in_process(self.tree)
         self.assert_kept_intact(code, report, "draft.txt changed during removal")
         self.assertTrue(os.path.isfile(draft))
+
+    def test_reports_failure_when_a_nested_checkout_appears_after_unlinking(self) -> None:
+        self.add_tree("-b", "topic")
+        nested = os.path.join(self.tree, "scratch", "late-checkout")
+        unlink = remove_worktree.unlink
+
+        def add_checkout_then_unlink(link: str) -> None:
+            write(os.path.join(nested, ".git", "config"))
+            unlink(link)
+
+        with mock.patch.object(remove_worktree, "unlink", add_checkout_then_unlink):
+            code, report = self.run_in_process(self.tree)
+        self.assert_kept_intact(code, report, "kept without its dependency links")
+        self.assertTrue(os.path.isdir(nested))
+        self.assertFalse(os.path.lexists(os.path.join(self.tree, "deps")))
+
+    def test_keeps_a_file_created_where_a_link_was_unlinked(self) -> None:
+        self.add_tree("-b", "topic")
+        replaced = os.path.join(self.tree, "deps")
+        unlink = remove_worktree.unlink
+
+        def unlink_then_write(link: str) -> None:
+            unlink(link)
+            if same(link) == same(replaced):
+                write(link, "saved after unlinking")
+
+        with mock.patch.object(remove_worktree, "unlink", unlink_then_write):
+            code, report = self.run_in_process(self.tree)
+        self.assert_kept_intact(code, report, "reappeared during removal")
+        with open(replaced) as saved:
+            self.assertEqual(saved.read(), "saved after unlinking")
 
     def test_keeps_a_commit_made_after_the_head_check(self) -> None:
         self.add_tree("--detach")
