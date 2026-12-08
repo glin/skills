@@ -5,7 +5,7 @@ description: "Recap the current conversation or, when asked for a retro, summari
 
 # Recap
 
-For a conversation recap, cover the current conversation only. For a retro, use the weekly notes and follow Retro mode below.
+For a conversation recap, cover the current conversation only. For a retro, use the weekly notes and follow Retro mode below. When the author asks for unread responses, or for what happened since they last read, use the `arc-sessions` skill if it is available.
 
 Read the conversation for the original problem, requests, and changes of direction. Check claimed results against the artifacts the work produced. For repository work, use relevant files, `git log`, and plan files. For other work, use its documents, messages, or other outputs. An intended change is not a completed result.
 
