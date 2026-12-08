@@ -51,6 +51,7 @@ Check, in parallel where possible:
 ### 3. Draft the title
 
 - Plain, specific, no trailing period. Describe the observable problem, not the root cause, unless the repo's issues favor otherwise.
+- Never name the fix in the title. A bug title states the observable problem. A feature request title states the gap or the missing capability, such as "`rspm list curated-*` should move to a dedicated command". The PR that fixes it states the fix: "Replace X with Y" is a PR title.
 - Front-load the subsystem/symptom so it's scannable in a list.
 
 ### 4. Draft the body
