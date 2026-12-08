@@ -38,7 +38,7 @@ Voice:
 
 ### 1. Gather context
 
-- Identify the target repo. If the issue is about a running system or a bug you investigated, the repo is usually where the *fix* lands, which may differ from your current working dir. Confirm with the author if ambiguous.
+- Identify the target repo. If the issue is about a running system or a bug you investigated, the repo is usually where the *fix* lands, which may differ from your current working dir. Confirm with the author if ambiguous. Package Manager work is the exception: file every issue in `rstudio/package-manager`, even when the fix lands in a related repo such as `rstudio/openvsx-manifest`, so the team tracks it on project 48. In the body, name the repo where the fix lands.
 - Collect the concrete evidence the issue needs: exact repro commands, real command output/error text, affected versions, file:line root-cause references. Prefer verified output over description. Do not fabricate repro runs or output.
 
 ### 2. Detect the repo's issue conventions
