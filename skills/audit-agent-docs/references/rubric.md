@@ -29,6 +29,7 @@ The checks that judge a file's own wording skip text in straight double quotes, 
 |---|---|---|
 | `SKILL.md` exists, spelled exactly | required | error |
 | Directory name is kebab-case | `^[a-z0-9]+(-[a-z0-9]+)*$` | error |
+| Plain frontmatter scalars contain no colon before whitespace or at the end of a line | none | error |
 | `name` matches the directory | exact | error |
 | `name` length | 64 chars | error |
 | `name` character set | lowercase, digits, hyphens | error |

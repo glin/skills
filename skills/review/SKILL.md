@@ -142,7 +142,7 @@ For dispatched review, request the complete report as the final answer. The runn
 For native transport, use the active harness's reviewer tool, such as `runSubagent` or Codex `spawn_agent`. Choose an isolated context with no implementation history. For Codex, use `fork_turns: "none"`. Preserve requested model and effort under the provider rules. Never attach overrides to a full-history fork. Supply these fields through the tool's supported parameters:
 
 - `description` or `task_name`: The chosen workflow name, such as `code-review-1-catalog-update-sol`. Use the artifact stage and actual review round. Adapt punctuation to the tool's naming rules.
-- `model`: The model string from the table in Step 2 (omit for current session model)
+- `model`: Use the model string from [../references/models.md](../references/models.md). Omit this field to use the current session's model.
 - Effort: Set the requested effort through the tool's supported parameter, such as Codex `reasoning_effort`.
 - `prompt` or `message`: Construct the prompt using the template below
 

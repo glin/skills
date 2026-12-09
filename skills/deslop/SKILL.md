@@ -1,6 +1,6 @@
 ---
 name: deslop
-description: Remove and prevent LLM-marker writing (agent jargon, dated provenance comments, review-narration) in code, READMEs, and user-facing docs. Invoke on a repo or a file set to sweep it. The prevention rules apply to all writing, always. Use when: deslop, de-slop, sweep for AI writing, this reads like an LLM wrote it, make it sound human, strip the AI tells, clean the comments before committing, remove agent jargon. For transforming prose a human will read or post, use rewrite instead.
+description: "Remove and prevent LLM-marker writing (agent jargon, dated provenance comments, review-narration) in code, READMEs, and user-facing docs. Invoke on a repo or a file set to sweep it. The prevention rules apply to all writing, always. Use when: deslop, de-slop, sweep for AI writing, this reads like an LLM wrote it, make it sound human, strip the AI tells, clean the comments before committing, remove agent jargon. For transforming prose a human will read or post, use rewrite instead."
 ---
 
 # De-slop: no LLM markers in code or user-facing text

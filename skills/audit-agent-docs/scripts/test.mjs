@@ -26,6 +26,8 @@ const claudeDir = path.join(skill, "fixtures", "claude");
 // two differ by. That last field is why the pair is evidence rather than two
 // unrelated files.
 const PAIRS = [
+  ["frontmatter-unquoted-colon", "skill:plain-description", "skill:quoted-description", "the description is quoted"],
+  ["frontmatter-unquoted-colon", "skill:plain-description-next-line", "skill:quoted-description-next-line", "the description on the next line is quoted"],
   ["shouting", "skill:shouting-asserted", "skill:shouting-quoted", "the capitals are quoted"],
   ["time-sensitive", "skill:date-asserted", "skill:date-quoted", "the date is quoted"],
   ["windows-path", "skill:backslash-path", "skill:forward-path", "the separator is a forward slash"],

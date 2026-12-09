@@ -74,20 +74,34 @@ function splitFrontmatter(text) {
 
 // Enough YAML for the frontmatter shapes a SKILL.md uses: scalar values,
 // quoted strings, and values continued on following indented lines.
-function parseFrontmatter(lines) {
-  const out = {};
+function parseFrontmatter(lines, target) {
+  const out = Object.create(null);
   let key = null;
   for (const line of lines) {
     const m = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
     if (m && !/^\s/.test(line)) {
       key = m[1];
-      out[key] = m[2];
+      out[key] = [m[2]];
+    } else if (/^[^\s#]/.test(line)) {
+      key = null;
     } else if (key && /^\s+\S/.test(line)) {
-      out[key] += " " + line.trim();
+      out[key].push(line.trim());
     }
   }
+  const colonSeparator = /:(?:[ \t]|$)/;
   for (const k of Object.keys(out)) {
-    out[k] = out[k].trim().replace(/^["'](.*)["']$/s, "$1").trim();
+    const valueLines = out[k];
+    const contentLines = valueLines.map((line) => line.split(/(?:^|[ \t])#/, 1)[0]);
+    const firstValueLine = contentLines.findIndex(Boolean);
+    const firstValue = contentLines[firstValueLine] ?? "";
+    // An indented first line can start a mapping or sequence.
+    const blockCollection = firstValueLine > 0 && (colonSeparator.test(firstValue) || /^[-?](?:[ \t]|$)/.test(firstValue));
+    const plainScalar = !blockCollection && /^[^"'\[{|>!&*#]/.test(firstValue);
+    const hasInvalidColon = plainScalar && contentLines.some((line) => colonSeparator.test(line));
+    if (hasInvalidColon) {
+      report("error", target, "frontmatter-unquoted-colon", `Quote the "${k}" value when a colon precedes whitespace or ends a line.`);
+    }
+    out[k] = valueLines.join(" ").trim().replace(/^["'](.*)["']$/s, "$1").trim();
   }
   return out;
 }
@@ -249,7 +263,7 @@ function auditSkill(dir) {
     report("error", t, "frontmatter-missing", "no --- delimited YAML frontmatter");
     return;
   }
-  const fm = parseFrontmatter(frontmatter);
+  const fm = parseFrontmatter(frontmatter, t);
 
   // name
   if (!fm.name) report("error", t, "name-missing", "no name field");

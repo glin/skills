@@ -186,7 +186,7 @@ Archive once a plan has no open actionable work, meaning its `Status:` is `Imple
 To archive many plans, write one `<from> <to>` pair per line in a file. Pass `--moves-file <file>` in place of the two paths. Each line gets the checks of step 2, and `--apply` takes the same identity flags. One run moves the whole batch in the same two commits.
 When the plans root holds a `CLEANUP.md`, follow it to clean up the whole folder. It replaces the packing classes in [references/archive-cleanup.md](references/archive-cleanup.md) for that repository.
 
-Never delete plan history. Archiving is a move, and `git mv` reverses it if the plan reopens.
+Never delete plan history. For plans in Git, use `scripts/plan_paths.py move` to return reopened plans to their active folders and update links. Otherwise, move the reopened plan with `mv` and fix its links by hand.
 
 ## Legacy plans
 

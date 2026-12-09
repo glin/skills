@@ -1,6 +1,6 @@
 ---
 name: this-transcript
-description: Find and read the transcript file of the current Claude Code or Codex session. Use when: look up this conversation, read my own transcript, what did I say earlier, find the session file, get the transcript of the current convo, read this session's JSONL.
+description: "Find and read the transcript file of the current Claude Code or Codex session. Use when: look up this conversation, read my own transcript, what did I say earlier, find the session file, get the transcript of the current convo, read this session's JSONL."
 ---
 
 # Read the transcript of this session
