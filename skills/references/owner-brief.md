@@ -6,7 +6,7 @@ Separate owner requirements, explicitly approved agent proposals, and unapproved
 
 Name the authorized outcome, exclusions, repository baseline, owned paths, checks, return path, and limits. Preserve these requirements when refreshing or narrowing a brief.
 
-Tell an implementer to reword only the prose its task names, and to leave surrounding docs, user-facing messages, and comments unchanged unless the change makes them false. Tell a reviewer to report any other rewording as a finding.
+Tell implementers to apply style guides and writing rules only to text the task asks them to edit or write. Tell implementers to correct nearby text the change makes false, and to report other clear problems in nearby related text as findings. Tell reviewers to flag rewording outside the task's scope unless the change made the original text false.
 
 State in every brief whether the worker may start child agents. A Read-only retrieval worker never may, and its brief carries delegate's verbatim limits. A worker that may start them routes them through the `delegate` skill's Read-only retrieval, on the cheapest capable tier below its own under [model-providers.md](model-providers.md). Give each child a tool-call limit and a word limit for its report. When no cheaper tier exists, or the runtime cannot set a child's model, the brief allows no child agents. A brief that says neither lets the worker start children on its own model.
 
