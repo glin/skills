@@ -14,6 +14,7 @@ Before you change a review rule, read its entry here. Add the new reason in the 
 - [Reviewers and models](#reviewers-and-models)
 - [Transport and completion](#transport-and-completion)
 - [Briefs, records and artifacts](#briefs-records-and-artifacts)
+- [Reviewer access and context](#reviewer-access-and-context)
 - [Author authority for exclusions](#author-authority-for-exclusions)
 - [Caller-owned comparison evidence](#caller-owned-comparison-evidence)
 
@@ -116,6 +117,18 @@ Delivery fields are optional in schema 2, so earlier records stay valid without 
 Shell serializers can publish call objects that the final recorder then rejects, so the shared writer validates triage before it replaces the file. The explicit shared root keeps copied installations working without a second writer.
 
 Without identity checks and a matching previous-key snapshot, triage calls attach to a report the coordinator never checked. Compact output keeps bounded legacy input readable.
+
+## Reviewer access and context
+
+A reviewer that edits the candidate changes what it reviews, and a reviewer that posts publishes findings nobody verified, so seats report only. When seats differ in what they can read, write or run, a comparison measures that difference instead of the model. The report names each limit that differed.
+
+A seat knows only what its prompt and allowed roots give it. A read-only Claude launch loads no instruction files and Codex loads its own, so the prompt carries the repository's conventions. When decisive evidence sits outside the allowed roots, such as another pull request's thread, a product decision or observed UI behavior, the brief carries it. A seat that cannot inspect evidence it needs reports the gap.
+
+The brief states the goal, and gives source text and pointers as evidence, not the caller's conclusions. A summary used as evidence drops the deciding fact, and a stated conclusion anchors every seat to it.
+
+Rerunning a suite that CI already reported for the candidate answers no new question. A code reading misses a condition set in another file, so a claim about behavior that crosses components gets a focused run on a live build when the trace leaves doubt.
+
+Broader read access is measured on the same reviewer and the same changes, with only access varied, against defects earlier reviews missed. It is adopted only when that comparison finds more verified defects, because the extra reading costs time on every review.
 
 ## Author authority for exclusions
 
