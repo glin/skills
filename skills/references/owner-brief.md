@@ -16,7 +16,7 @@ When a brief tells a worker how to launch a session or run a tool, write the ful
 
 For a waited dispatch, the brief keeps launch and observation separate. Launch in the foreground with `--arc-dispatch --log PATH` and explicit model and effort. Background the printed observation command for your shell with `--wait-launch LAUNCH_ID`. Carry `--read-only` for a review and preserve `ARC_BIN` and `ARC_HOME` across both commands. A pending native identity or observation deadline never authorizes another launch.
 
-Before proposing or adding a visible control, dialog, panel, or interaction, compare it with the owner's request. Reviewers perform the same comparison for every added surface. If an inferred requirement needs an unauthorized visible addition, pause that addition and request approval. Continue independent approved work.
+Before proposing or adding a visible control, dialog, panel, or interaction, compare it with the owner's request. Reviewers perform the same comparison for every added surface. If an inferred requirement needs an unauthorized visible addition, pause that addition and request approval. If the owner has neither decided nor delegated a layout or interaction choice, show the owner a screenshot or mockup. Get the owner's decision before building it. Continue independent approved work.
 
 ## Session labels and links
 
@@ -55,11 +55,13 @@ python3 "$SKILLS_DIR/dispatch/dispatch.py" --runner claude --attach --cache-ttl 
   --name <name> --cwd <checkout> --prompt <brief> --add-dir <plan directory> --log <run folder>/coordinator.log
 ```
 
-When `dispatch.py` refuses a reader-owned launch, take one of the two relaunches it prints. Each keeps the provider default. Never drop `--owned`, because the session then runs under Run by agents with the 5 minute cache. The invoking session reports the launch record. The owner follows the coordinator in Arc or in its window.
+If `dispatch.py` confirms that an unsupported transport or option prevented a reader-owned launch, follow its documented relaunch instructions. Confirm that no worker started and use a route the owner has authorized. Stop and report a permission or policy refusal. Never drop `--owned`, because the session then runs under Run by agents with the 5 minute cache. The invoking session reports the launch record. The owner follows the coordinator in Arc or in its window.
 
 ## Waits and the cache lifetime
 
 A Claude subagent's prompt cache lasts 5 minutes by default, and so does a Claude session that `dispatch` starts through `arc run` without `--cache-ttl 1h`. A request after a longer gap rebuilds the whole context at the cache write price. That write costs 12.5 to 50 times the read price, depending on the model. Current Codex models such as GPT-6.1 Sol cache for a documented 30 minutes, and older models differ. The full price table and the lifetime controls are in `~/.claude/docs/llm-cost-and-caching.md`.
+
+Before returning, each worker reports whether each background job it started has stopped. A continuing job needs an accepting owner before the worker returns. If the brief expects a job to outlive the worker, it can record the coordinator's acceptance in advance. The worker records the accepting owner's name and the job's PID, purpose, and stop condition.
 
 Tell every worker that waits for a build, a test run or a measurement which of these rules it follows:
 
@@ -87,5 +89,5 @@ When the measurement will run for more than an hour, the coordinator launches a 
 
 ## Owner questions
 
-A question a worker returns for the owner states the choice as the owner will see it in the product: what changes on screen or in a number, the risk or side effect, and the recommended answer in one word. It names no mechanism and no internal name. A choice where one option plainly loses is not a question. The worker applies the owner's recorded rules, makes the choice, and records it as a decision with its reason. Every brief that can produce an owner question carries this section by reference.
+Open an owner question with `Choose`, `Approve or reject`, or `Permit`. State what changes on screen or in a number and how it affects the owner's work. Explain the risk or side effect. Name the mechanism and its internal names in a separate sentence. End with the recommended answer in one word. A choice where one option plainly loses is not a question. The worker applies the owner's recorded rules, makes the choice, and records it as a decision with its reason. Every brief that can produce an owner question carries this section by reference.
 
