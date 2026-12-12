@@ -442,7 +442,7 @@ class ArcStartTests(ArcStubTestCase):
                 self.assertEqual(self.verbs(), ["windows", "--help", "start", "start"])
                 start = self.calls()[-1]
                 self.assertEqual(self.value(start, "--permissions"), "never")
-                self.assertEqual(self.value(start, "--model"), "gpt-6.2-astra")
+                self.assertEqual(self.value(start, "--model"), "gpt-6.3-astra")
                 self.assertIn('"owned":true', result.stdout.splitlines()[-1])
                 self.assertIsNone(self.run_call())
 
@@ -1167,13 +1167,13 @@ class ModelNameTests(unittest.TestCase):
                 return dispatch.resolve_codex_model(model)
 
     def test_codex_shorthands_reach_arc_start_as_full_ids(self):
-        for shorthand, model in (("sol", "gpt-6.2-sol"), ("astra", "gpt-6.2-astra"),
+        for shorthand, model in (("sol", "gpt-6.2-sol"), ("astra", "gpt-6.3-astra"),
                                  ("terra", "gpt-6.1-terra"), ("luna", "gpt-6-luna")):
             with self.subTest(shorthand=shorthand):
                 self.assertEqual(self.resolve(shorthand), model)
 
     def test_explicit_older_ids_keep_their_version(self):
-        for model in ("gpt-6.1-sol", "gpt-6.1-astra", "gpt-6-astra", "gpt-5.6-terra"):
+        for model in ("gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-astra", "gpt-6-astra", "gpt-5.6-terra"):
             with self.subTest(model=model):
                 self.assertEqual(self.resolve(model), model)
 
@@ -1195,7 +1195,7 @@ class ModelNameTests(unittest.TestCase):
 
     def test_bedrock_takes_the_openai_prefix_from_the_top_level_table_only(self):
         bedrock = 'model_provider = "amazon-bedrock"\n'
-        for model, expected in (("sol", "openai.gpt-6.2-sol"), ("astra", "openai.gpt-6.2-astra"),
+        for model, expected in (("sol", "openai.gpt-6.2-sol"), ("astra", "openai.gpt-6.3-astra"), ("gpt-6.2-astra", "openai.gpt-6.2-astra"),
                                 ("gpt-6.1-sol", "openai.gpt-6.1-sol"), ("gpt-6-astra", "openai.gpt-6-astra"),
                                 ("global.openai.gpt-6-astra", "global.openai.gpt-6-astra")):
             with self.subTest(model=model):

@@ -41,7 +41,7 @@ CODEX_MODEL_SHORTHANDS = {
     "sol": "gpt-6.2-sol",
     "terra": "gpt-6.1-terra",
     "luna": "gpt-6-luna",
-    "astra": "gpt-6.2-astra",
+    "astra": "gpt-6.3-astra",
 }
 BEDROCK_PROVIDER = "amazon-bedrock"
 BEDROCK_OPENAI_PREFIX = "openai."

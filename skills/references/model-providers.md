@@ -24,6 +24,12 @@ On the `openai` provider, both models completed a `collaboration.spawn_agent` ta
 
 OpenAI documents a 30-minute cache for both models. [GPT-6.2 Sol model documentation](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [GPT-6.2 Astra model documentation](https://developers.openai.com/api/docs/models/gpt-6.2-astra).
 
+The catalog in Codex 0.177.1 lists `gpt-6.3-astra` with `multi_agent_version: v2` and only the `priority` speed. Its efforts are `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, and `persistent`. Bedrock does not offer `persistent`.
+
+On the `openai` provider, `gpt-6.3-astra` completed a `spawn_agent` task with `fork_turns: "none"` and `low` effort. OpenAI documents a 30-minute cache for it. [GPT-6.3 Astra model documentation](https://developers.openai.com/api/docs/models/gpt-6.3-astra).
+
+Check the catalog before you request `ultra` or `persistent`. When the catalog does not list that effort for the model, Codex runs the model's default effort and reports no error.
+
 ## Service tier
 
 Preserve requested speed independently from model, reasoning effort, and provider. A workflow's model tiers describe model capability, not service speed. Never select speed from a worker's role. Omission inherits effective defaults. Reasoning effort `ultra` does not select speed `ultrafast`.

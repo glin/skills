@@ -28,6 +28,9 @@ def fable_52_lines(message_id, profile):
 CODEX_62_CASES = (
     ("direct Sol at threshold", "gpt-6.2-sol", "openai", "default", 272_000, 0.464),
     ("direct Astra above threshold", "gpt-6.2-astra", "openai", "priority", 272_001, 7.024),
+    ("direct Astra 6.3 at threshold", "gpt-6.3-astra", "openai", "default", 272_000, 1.856),
+    ("regional Bedrock Astra 6.3", "us.openai.gpt-6.3-astra", "amazon-bedrock", "default", 272_001, 3.8632),
+    ("unpriced direct Astra 6.3 Ultrafast", "gpt-6.3-astra", "openai", "ultrafast", 272_000, None),
     ("regional Bedrock Sol", "openai.gpt-6.2-sol", "amazon-bedrock", "default", 272_001, 0.9658),
     ("global Bedrock Astra", "global.openai.gpt-6.2-astra", "amazon-bedrock", "default", 272_000, 1.856),
     ("unpriced Bedrock Sol Ultrafast", "openai.gpt-6.2-sol", "amazon-bedrock", "ultrafast", 272_000, None),
