@@ -28,7 +28,9 @@ The catalog in Codex 0.177.1 lists `gpt-6.3-astra` with `multi_agent_version: v2
 
 On the `openai` provider, `gpt-6.3-astra` completed a `spawn_agent` task with `fork_turns: "none"` and `low` effort. OpenAI documents a 30-minute cache for it. [GPT-6.3 Astra model documentation](https://developers.openai.com/api/docs/models/gpt-6.3-astra).
 
-Check the catalog before you request `ultra` or `persistent`. When the catalog does not list that effort for the model, Codex runs the model's default effort and reports no error.
+Check the catalog before you request an effort. `arc run codex` reads the model list that Codex saved in `models_cache.json`, in the Codex home of the launch. It refuses an effort that the list does not give a model it names, such as `persistent` for `gpt-6.2-astra` or `ultra` for `gpt-6-luna`. It reads the list only when `config.toml` sets no top-level `model_catalog_json` and the provider is absent or `openai`. It refuses `persistent` under the `amazon-bedrock` and `amazon-bedrock-runtime` providers, with or without a configured catalog, and does not read the saved list there. The saved list can be older than the installed Codex, so run Codex once to refresh it after an update. `arc run` launches as asked when the list is missing, does not name the model, or gives the model no effort list.
+
+Codex itself does not refuse an effort that the model does not offer. With a refreshed model list it turns `ultra` and `persistent` into the model's default effort, and turns a ranked effort into the highest offered effort that is not above the request. It reports success each time.
 
 ## Service tier
 
