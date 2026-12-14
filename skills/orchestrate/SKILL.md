@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: "Execute a non-trivial repository task end to end. One implementer writes a candidate commit, fresh read-only reviewers check it, and a fresh implementer fixes what the review accepts, under fixed round and spend limits. Works on the branch the repository's workflow uses, with a worktree only when the checkout is shared or one is asked for. Leaves the reviewed commit in place unless the author names a target such as a pull request branch. Use when: orchestrate this, handle this end to end, implement and review, coordinate this task. For explicit fan-out only, use delegate. For a written multi-phase plan, use phased-plan."
+description: "Execute a non-trivial repository task end to end. One implementer writes a candidate commit, fresh read-only reviewers check it, and a fresh implementer fixes what the review accepts, under fixed round and spend limits. Works on the branch the repository's workflow uses, with a worktree only when the checkout is shared or one is asked for. Leaves the reviewed commit in place unless the author names a target such as a pull request branch. Use when: orchestrate this, handle this end to end, implement and review, coordinate this task. For explicit fan-out only, use delegate. To write a multi-phase plan, use plan-files."
 ---
 
 # Orchestrate
@@ -93,7 +93,7 @@ stop-check.py --session <session> --since <run start> --until <checkpoint UTC> -
 
 Pass one `--round` per review round in order. Its kind is `review`, `correction` or `carry`, and its regressions count the accepted findings the preceding correction caused. Without category admission, pass one `--outstanding` per running worker. With category admission, pass `--outstanding-worker <launch ID>=<usd>` per running worker. Existing allocation identities count once. New identities retain separate preexisting bounds. Use numeric `--outstanding` only for preexisting workers without saved allocation identities. Never describe the same worker through both flags. Pass `--reserve` for required verification and Close, and `--launch-allowance` only before a paid launch. Pass `--continuing-authorization` for an explicit grant of continued rounds, and `--replan-done` once the replan or diagnosis exists.
 
-For category admission, pass `--task-category mechanical|scoped|cross-component|retrieval|audit`, matching the selected row, with the identified original session, run start and run folder. Pass the selected ceiling when an author ceiling or approved estimate overrides the category default. Use a current pricing end for every source. Omit recovery flags. The helper freezes an omitted end and requires it within five minutes of the check. It retains existing recovery evidence unchanged. A consumed recovery attempt does not prevent this current check.
+For category admission, pass `--task-category mechanical|scoped|cross-component|retrieval|audit`, matching the selected row, with the identified original session, run start and run folder. Pass `--ceiling` only when the author sets a ceiling that differs from the category default. Use a current pricing end for every source. Omit recovery flags. The helper freezes an omitted end and requires it within five minutes of the check. It retains existing recovery evidence unchanged. A consumed recovery attempt does not prevent this current check.
 
 Before each paid allocation, pass a unique `--launch-id`, a positive `--launch-allowance`, and a positive `--reserve`. Reserve coordinator work, checks, verification and Close for the whole run. Bound each worker's work in its brief. Resolve a pending worker's identity and delivery before continuing. Never replace it with a duplicate worker. Keep allocation identities through continuation and Close. After completion, pass `--completed-launch <launch ID>=<native session ID>` to replace its bound with complete source pricing. Retain its current child summary or supplemental Arc JSON. Serialize admission checks. Preserve a leftover lock after interruption until its writer has ended. `stop-check.py` saves and enforces these allocations and names the rule behind a refused launch.
 
@@ -155,7 +155,7 @@ Immutable reviewers follow [../review/SKILL.md](../review/SKILL.md)'s Transport 
 
 Do not add model polling or a second result route.
 
-Use `phased-plan` when a written plan spans several sessions. Execute one phase at a time within the author's authorization.
+[Plans that span sessions](../plan-files/SKILL.md#plans-that-span-sessions) says how a plan records its phases. Execute one phase at a time within the author's authorization.
 
 ## Follow-up execution
 

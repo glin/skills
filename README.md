@@ -10,8 +10,7 @@ Personal agent skills for Claude Code and Codex. Each skill is a folder under [s
 | [delegate](skills/delegate/SKILL.md) | Splits a task into bounded subagent units and keeps bulk reads out of the parent. |
 | [dispatch](skills/dispatch/SKILL.md) | Starts a fresh Claude Code or Codex session on a bounded task. |
 | [consult](skills/consult/SKILL.md) | Asks several models about a hard problem, then attacks any proposed design. |
-| [phased-plan](skills/phased-plan/SKILL.md) | Splits work that spans sessions into phases with durable handoffs. |
-| [plan-files](skills/plan-files/SKILL.md) | Sets where plan and retrospective files live, their templates and how to archive them. |
+| [plan-files](skills/plan-files/SKILL.md) | Sets where plan and retrospective files live, their templates, how to split a plan into phases and how to archive it. |
 | [keepalive](skills/keepalive/SKILL.md) | Keeps a waiting session's prompt cache warm at a bounded cost. |
 
 ## Review and clean up

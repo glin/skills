@@ -1,6 +1,6 @@
 ---
 name: plan-files
-description: "The convention for written plan and retrospective files that outlive a session: where they live, their templates, runtime-resource records, status values, and archival rules. Use when: write a plan, save this plan, write a retrospective, record a regression, where do plans go, start or update a plan file, archive that plan, which plans are still open. Covers durable planning and retrospective artifacts. For phase design and cross-session handoffs, use phased-plan."
+description: "The convention for written plan and retrospective files that outlive a session: where they live, their templates, phases, runtime-resource records, status values, and archival rules. Use when: write a plan, save this plan, split this plan into phases, resume the plan, write a retrospective, record a regression, where do plans go, start or update a plan file, archive that plan, which plans are still open. To run a phase, use orchestrate."
 ---
 
 # Plan files
@@ -98,6 +98,20 @@ None yet.
 ## Verification
 <Commands, tests, and manual checks that prove it worked.>
 ```
+
+## Plans that span sessions
+
+List the phases in order under `Steps`. Link to evidence instead of copying it.
+
+End each phase where its result can be checked and work can safely stop. For each phase, record:
+
+- What it covers, what it excludes, and which phases must finish first.
+- The skill that will run it.
+- Checks that prove the result. Include other code paths that can skip it, such as a second caller that avoids a new limit.
+- For a numeric target, the starting and expected values, written before work starts. Explain any mismatch. A matching number alone is not proof.
+- Commits, checks run, open findings, and the next step with its blockers and needed approvals.
+
+To resume, first compare the recorded results with the repository. Then run the next approved phase with its recorded skill. Finishing one phase does not approve the next. Do not restructure finished phases.
 
 ## Owner requirements
 

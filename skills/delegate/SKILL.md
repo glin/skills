@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: "Fan out a non-trivial task into bounded subagent units while keeping bulk reads out of the parent context. The parent scopes and verifies while executors research or implement isolated units. Use when: delegate this, split this up, fan out, batch of similar edits, broad research, or when orchestrate routes a multi-unit task. For end-to-end task execution, use orchestrate. For a written plan whose phases span multiple sessions, use phased-plan."
+description: "Fan out a non-trivial task into bounded subagent units while keeping bulk reads out of the parent context. The parent scopes and verifies while executors research or implement isolated units. Use when: delegate this, split this up, fan out, batch of similar edits, broad research, or when orchestrate routes a multi-unit task. For end-to-end task execution, use orchestrate. For a written plan whose phases span multiple sessions, use plan-files."
 ---
 
 # Delegate
