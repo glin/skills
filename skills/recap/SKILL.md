@@ -44,4 +44,4 @@ Use these prompts for a recap or an explicit technical handoff.
 
 ## A different conversation
 
-Read that conversation's transcript instead of your own context, then write the same report. The `this-transcript` skill locates the file for the conversation you are in. For another one, its id names the file under the Claude Code projects directory or under the Codex sessions directory.
+Read that conversation's transcript instead of your own context, then write the same report. [current-transcript.md](../references/current-transcript.md) locates the file for the conversation you are in. For another one, its id names the file under the Claude Code projects directory or under the Codex sessions directory.

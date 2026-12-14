@@ -48,5 +48,4 @@ Personal agent skills for Claude Code and Codex. Each skill is a folder under [s
 | [recap](skills/recap/SKILL.md) | Summarizes the current conversation, or weekly notes for a retro. |
 | [reflect](skills/reflect/SKILL.md) | Suggests documentation updates from what a session learned. |
 | [pre-compact](skills/pre-compact/SKILL.md) | Saves findings that exist only in chat before compaction. |
-| [this-transcript](skills/this-transcript/SKILL.md) | Finds and reads the current session's transcript file. |
 | [session-cost-audit](skills/session-cost-audit/SKILL.md) | Explains where a session's tokens and dollars went. |

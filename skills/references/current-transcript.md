@@ -1,8 +1,3 @@
----
-name: this-transcript
-description: "Find and read the transcript file of the current Claude Code or Codex session. Use when: look up this conversation, read my own transcript, what did I say earlier, find the session file, get the transcript of the current convo, read this session's JSONL."
----
-
 # Read the transcript of this session
 
 The session names itself. Never sort a directory by modification time, because a parallel session writes later than you do.
@@ -22,9 +17,10 @@ Do not build the directory name from the working directory. The Claude directory
 
 ## Read it
 
-Both files are JSONL, one record per line. Search first, and parse only what you need.
+Both files are JSONL, one record per line. Search first, and parse only what you need. The last `effort` value is the current effort of the session.
 
 ```bash
+grep -o '"effort":"[^"]*"' "$f" | tail -1
 grep -c '"type":"assistant"' "$f"
 grep -o '"name":"[A-Za-z]*"' "$f" | sort | uniq -c | sort -rn
 ```
