@@ -6,7 +6,6 @@ Personal agent skills for Claude Code and Codex. Each skill is a folder under [s
 
 | Skill | What it does |
 | --- | --- |
-| [preplan](skills/preplan/SKILL.md) | Chooses a low-cost way to run a task before the work starts. |
 | [orchestrate](skills/orchestrate/SKILL.md) | Runs a repository task end to end: implement, review, fix, within fixed limits. |
 | [delegate](skills/delegate/SKILL.md) | Splits a task into bounded subagent units and keeps bulk reads out of the parent. |
 | [dispatch](skills/dispatch/SKILL.md) | Starts a fresh Claude Code or Codex session on a bounded task. |

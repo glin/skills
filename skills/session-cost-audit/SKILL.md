@@ -12,7 +12,6 @@ Diagnose recorded spend. Do not judge work quality from cost alone.
 - Audit the current session when its exact ID is available.
 - Audit another session when the author supplies its ID.
 - Ask for the session ID only when neither source identifies one exactly.
-- Use `preplan` after this audit when the author asks how to run future work.
 
 If the working repository contains `docs/agent-cost-guide.md`, read it before interpreting usage.
 

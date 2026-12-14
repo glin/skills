@@ -15,7 +15,6 @@ Reasons for reviewer rules live in the [review reason log](../skills/review/READ
 | A fresh session whose result is a commit or a report | `dispatch` |
 | Coordinate isolated reviewers of a change or a plan, and check their reports | `review` |
 | A written plan that spans several sessions | `phased-plan` |
-| The cheapest topology for a large task, before it starts | `preplan` |
 
 `review` coordinates isolated reviewers. Its [selection step](../skills/review/SKILL.md#1-determine-what-to-review-and-load-its-rules) decides which rules a reviewer receives. Project-specific review rules stay with the caller, which owns their names and locations. The public runner stays independent of private project instructions.
 
