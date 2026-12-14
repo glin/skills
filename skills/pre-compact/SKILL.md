@@ -58,4 +58,4 @@ Report the durable file paths, live artifact state, and open threads in a few li
 
 ## Relationship to other skills
 
-The `reflect` skill proposes durable documentation updates from lessons learned. The `pre-compact` skill preserves this session's unfinished work and standing facts before summarization.
+The `reflect` skill proposes durable documentation updates from lessons learned. The `pre-compact` skill preserves this session's unfinished work and standing facts before summarization. The `compact-idle` skill runs it, then compacts only when the owner stays away until the cache nearly expires.
