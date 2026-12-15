@@ -110,6 +110,8 @@ They do not justify another inspection lane.
 
 Source: the owner's approval in Codex session `01a27125-3048-7c80-acbb-80602838c201`. The owner asked whether architecture critique generalizes and which problems especially affect agents.
 
-A broad audit can bury an architecture question under unrelated inventories and verification. Tracing actual changes exposes ownership, state, and consumer consequences that a diagram alone can miss. The existing lanes supply priorities and evidence rules, so the focused mode reuses them instead of adding another rubric.
+A broad audit can bury an architecture question under unrelated inventories and verification. Tracing changes exposes ownership, state, and consumer consequences that a diagram alone can miss. A plausible task supplies that trace when history is insufficient. The existing rubric supplies priorities, evidence rules, and planning checks.
 
-A focused critique replaces the full workflow and deliverable. It states its omissions and returns findings in chat by default. An explicitly requested plan follows the existing planning guidance and leaves code unchanged. The critique preserves useful boundaries and tests recommendations against the case for the current shape. A reversible experiment needs an observable check and a stop condition.
+Stale test results and cross-file reads from different states can support false findings. Matching results to the inspected code and setup limits that risk. Rechecking working-tree files keeps cross-file claims tied to one state. Shared coordination costs do not establish extra agent risk without a constraint that affects agents.
+
+Chat findings answer a critique without imposing a plan or code changes. An explicit plan or implementation request reaches the existing workflow for that work. Preserving useful boundaries and weighing the case for the current shape keeps recommendations proportionate. Observable checks and stop conditions limit the cost of an experiment.

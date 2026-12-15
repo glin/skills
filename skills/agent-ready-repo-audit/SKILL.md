@@ -1,11 +1,11 @@
 ---
 name: agent-ready-repo-audit
-description: "Audit a software repository for correctness risks, maintainability, test-suite health, drift, and safe parallel agent work, then produce evidence-backed priorities and, when appropriate, a phased plan. Use when: architecture critique, full codebase audit, agent-readiness audit, maintainability audit, duplication or drift review, test-suite bloat, modularity planning, or a team discoverability or onboarding review (can a new teammate or agent find and maintain this repository). Do not use for reviewing only the current diff or implementing a known change."
+description: "Audit architecture, correctness, maintainability, test health, drift, and parallel agent work. Use when: architecture critiques, full, agent-readiness, or maintainability audits, duplication or drift reviews, test-suite bloat, modularity planning, and discoverability or onboarding reviews. Do not use for diff-only reviews or implementing a known change."
 ---
 
 # Agent-ready repository audit
 
-Produce evidence-backed findings and an implementation order when appropriate. The goal is safer change, not more folders, fewer tests, or a cleaner-looking diagram.
+Produce evidence-backed findings and an implementation order for a full audit or requested plan. The goal is safer change, not more folders, fewer tests, or a cleaner-looking diagram.
 
 [README.md](README.md) records why the audit rules exist. Read the relevant rationale before changing a rule, and update it in the same commit.
 
@@ -21,12 +21,12 @@ Produce evidence-backed findings and an implementation order when appropriate. T
 
 ## Focused architecture critique
 
-Use this mode in place of Workflow and Deliverable when the author asks for an architecture critique rather than a broad repository audit. Return findings in chat by default. If the author explicitly requests a plan, follow the planning guidance in Workflow. The critique and plan leave code unchanged. Implementation requires a separate request.
+For an architecture critique without a broad audit, use this mode in place of Workflow and Deliverable. Return findings in chat by default. For requested plans, identify standard verification commands and apply Workflow step 5 and the rubric's Planning checks. If the author also requests implementation, follow Workflow step 6. A critique or plan alone does not authorize implementation.
 
-1. Establish the starting commit and working-tree status. Read the relevant instructions, product requirements, architecture, and code. Bound the scope to the question and state what the critique omits.
-2. Use the relevant lanes in [references/rubric.md](references/rubric.md) and existing verification evidence. Run only checks needed to resolve the question. State what ran, what did not run, and the resulting confidence.
-3. Trace representative actual changes from entry point through decision owner to affected consumers. Follow relevant state, invalidation, and tests. Show a concrete agent risk when the evidence supports one, such as missing a second consumer outside assigned files or independent edits needing the same registration. Distinguish general design risks from agent risks.
-4. Use the rubric's priorities and evidence format. Name useful boundaries to preserve and test each recommendation against the strongest concrete reason to keep the current shape. When justified, offer the smallest reversible experiment with an observable check and a stop condition.
+1. Record the starting commit and working-tree status. Read relevant instructions, product requirements, architecture, and code. Bound the scope to the question and state what the critique omits. Anchor committed evidence to the starting revision. Before making a cross-file claim, confirm cited working-tree contents still match those inspected.
+2. Use relevant lanes in [references/rubric.md](references/rubric.md). Run only checks needed to resolve the question. Reuse results only when tested code and relevant setup match the inspected evidence. Mark behavior unverified otherwise. State what ran, what did not run, and the resulting confidence.
+3. Trace representative changes from entry point through decision owner to affected consumers. Use actual changes, such as recent commits, or a plausible common task when history is insufficient. Follow relevant state, invalidation, and tests. Report shared coordination costs separately from extra agent risks. Support an agent risk with a concrete limiting constraint, such as assigned files excluding a required consumer.
+4. Use the rubric's priorities and evidence format. Name useful boundaries to preserve. Test each recommendation against the strongest concrete reason to keep the current shape. When justified, offer the smallest reversible experiment with an observable check and a stop condition.
 
 Skip unrelated inventories, broad verification, and promotion work. Do not present the focused scope as a full audit. Use the workflow below for a full audit or another requested scope.
 
