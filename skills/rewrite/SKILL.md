@@ -34,6 +34,7 @@ Output the rewritten text in a fenced `markdown` block, then one line on what wa
 Rules, distilled from the author's own edits of AI-drafted text:
 
 - Lead with the point. For support fixes, name the affected setup and observed failure before the implementation. Preserve accurate customer terminology and exact identifiers. Use first person only when the source is the author's own first-person text, or the author asks for a draft in their own voice.
+- In a reply to a person, the first sentence states the finding, decision or request. Thanks or praise never opens the reply, but it can follow. Example: not "Thanks Jon. Your fix holds up." but "Merge your `build.sh` change with a test that reads the raw tar headers."
 - Cut what carries no information: rationale essays, empty or N/A template sections, bold feature-breakdown walls, hedging asides ("Happy to link an issue if preferred"), references to untracked planning docs, proposed-fix sections in issues (issues stay problem-focused).
 - Ask of every claim: does the reader already have this? A PR reader has the diff, the commit list and the CI run, so a commit count, a file count or a test count is those restated. Accurate is not the same as worth saying.
 - Sections are two to four bullets, one fact each. Reach for a paragraph only when a causal chain needs it. A wall of accurate prose fails the same way a bullet wall does.
