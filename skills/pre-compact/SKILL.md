@@ -9,6 +9,8 @@ Preserve conversation-only state in durable local files before `/compact`. A sum
 
 This is a checklist, not ceremony. Do the steps that apply, skip the ones that don't, and keep it short.
 
+[README.md](README.md) records the measurements behind this procedure. Read it before you change the procedure.
+
 ## Hard rules
 
 - Write owned local state files and commit owned changes under the project's conventions and standing authority. Preserve unrelated working tree and index changes.
