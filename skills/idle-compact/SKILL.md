@@ -1,10 +1,10 @@
 ---
-name: compact-idle
-description: "Compact this session only if the owner stays away until just before its prompt cache expires. Saves state, then starts a timer that requests Arc compaction when the session is still idle. Use when: compact yourself if I don't respond, compact before the cache expires, compact when idle, /compact-idle, /compact-idle 40m. Needs an Arc window. Not for an immediate compaction, which pre-compact covers, or for keeping the cache warm, which keepalive covers."
+name: idle-compact
+description: "Compact this session only if the owner stays away until just before its prompt cache expires. Saves state, then starts a timer that requests Arc compaction when the session is still idle. Use when: compact yourself if I don't respond, compact before the cache expires, compact when idle, /idle-compact, /idle-compact 40m. Needs an Arc window. Not for an immediate compaction, which pre-compact covers, or for keeping the cache warm, which keepalive covers."
 argument-hint: "[delay, such as 40m]"
 ---
 
-# Compact idle
+# Compact an idle session
 
 A session that waits past its cache lifetime rereads its whole context at the owner's next message. Compaction just before expiry makes that next read small. When the owner returns earlier, the full context stays.
 

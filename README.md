@@ -12,7 +12,7 @@ Personal agent skills for Claude Code and Codex. Each skill is a folder under [s
 | [consult](skills/consult/SKILL.md) | Asks several models about a hard problem, then attacks any proposed design. |
 | [plan-files](skills/plan-files/SKILL.md) | Sets where plan and retrospective files live, their templates, how to split a plan into phases and how to archive it. |
 | [keepalive](skills/keepalive/SKILL.md) | Keeps a waiting session's prompt cache warm at a bounded cost. |
-| [compact-idle](skills/compact-idle/SKILL.md) | Compacts a session just before its cache expires, unless the owner returns first. |
+| [idle-compact](skills/idle-compact/SKILL.md) | Compacts a session just before its cache expires, unless the owner returns first. |
 
 ## Review and clean up
 
