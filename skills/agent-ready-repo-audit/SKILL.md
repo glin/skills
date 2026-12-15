@@ -1,11 +1,11 @@
 ---
 name: agent-ready-repo-audit
-description: "Audit a software repository for correctness risks, maintainability, test-suite health, drift, and safe parallel agent work, then produce evidence-backed priorities and a phased plan. Use when: full codebase audit, agent-readiness audit, maintainability audit, duplication or drift review, test-suite bloat, modularity planning, or a team discoverability or onboarding review (can a new teammate or agent find and maintain this repository). Do not use for reviewing only the current diff or implementing a known change."
+description: "Audit a software repository for correctness risks, maintainability, test-suite health, drift, and safe parallel agent work, then produce evidence-backed priorities and, when appropriate, a phased plan. Use when: architecture critique, full codebase audit, agent-readiness audit, maintainability audit, duplication or drift review, test-suite bloat, modularity planning, or a team discoverability or onboarding review (can a new teammate or agent find and maintain this repository). Do not use for reviewing only the current diff or implementing a known change."
 ---
 
 # Agent-ready repository audit
 
-Produce a measured audit and an implementation order. The goal is safer change, not more folders, fewer tests, or a cleaner-looking diagram.
+Produce evidence-backed findings and an implementation order when appropriate. The goal is safer change, not more folders, fewer tests, or a cleaner-looking diagram.
 
 [README.md](README.md) records why the audit rules exist. Read the relevant rationale before changing a rule, and update it in the same commit.
 
@@ -18,6 +18,17 @@ Produce a measured audit and an implementation order. The goal is safer change, 
 - Keep source-specific behavior visible when differences carry product value. Share contracts and primitives, not a lowest-common-denominator abstraction.
 - Treat delegated findings as hypotheses until the main agent opens the cited code and confirms the failure mode.
 - Do not add instructions where a type, test, lint rule, generated registry, or runtime validation can enforce the rule.
+
+## Focused architecture critique
+
+Use this mode in place of Workflow and Deliverable when the author asks for an architecture critique rather than a broad repository audit. Return findings in chat by default. If the author explicitly requests a plan, follow the planning guidance in Workflow. The critique and plan leave code unchanged. Implementation requires a separate request.
+
+1. Establish the starting commit and working-tree status. Read the relevant instructions, product requirements, architecture, and code. Bound the scope to the question and state what the critique omits.
+2. Use the relevant lanes in [references/rubric.md](references/rubric.md) and existing verification evidence. Run only checks needed to resolve the question. State what ran, what did not run, and the resulting confidence.
+3. Trace representative actual changes from entry point through decision owner to affected consumers. Follow relevant state, invalidation, and tests. Show a concrete agent risk when the evidence supports one, such as missing a second consumer outside assigned files or independent edits needing the same registration. Distinguish general design risks from agent risks.
+4. Use the rubric's priorities and evidence format. Name useful boundaries to preserve and test each recommendation against the strongest concrete reason to keep the current shape. When justified, offer the smallest reversible experiment with an observable check and a stop condition.
+
+Skip unrelated inventories, broad verification, and promotion work. Do not present the focused scope as a full audit. Use the workflow below for a full audit or another requested scope.
 
 ## Workflow
 

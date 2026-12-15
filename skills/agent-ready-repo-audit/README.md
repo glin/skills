@@ -8,6 +8,7 @@ It supports changes to the audit procedure rather than adding work to every audi
 - Changing a rule
 - Historical backfill
 - Approved additions from the Arc audit comparison
+- Focused architecture critique
 
 ## Changing a rule
 
@@ -104,3 +105,11 @@ A repository without reusable derived results has no work to do for this check.
 The comparison also considered separate rules for documentation ownership and the limits of documentation inventory tests.
 The existing reading-guide, documentation-accuracy, and guard checks already cover those duties.
 They do not justify another inspection lane.
+
+## Focused architecture critique
+
+Source: the owner's approval in Codex session `01a27125-3048-7c80-acbb-80602838c201`. The owner asked whether architecture critique generalizes and which problems especially affect agents.
+
+A broad audit can bury an architecture question under unrelated inventories and verification. Tracing actual changes exposes ownership, state, and consumer consequences that a diagram alone can miss. The existing lanes supply priorities and evidence rules, so the focused mode reuses them instead of adding another rubric.
+
+A focused critique replaces the full workflow and deliverable. It states its omissions and returns findings in chat by default. An explicitly requested plan follows the existing planning guidance and leaves code unchanged. The critique preserves useful boundaries and tests recommendations against the case for the current shape. A reversible experiment needs an observable check and a stop condition.
