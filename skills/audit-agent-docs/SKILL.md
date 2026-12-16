@@ -54,7 +54,7 @@ The script exits non-zero on an error, so it also works as a pre-commit gate. [r
 The script matches shapes. These need a reader, and this step is where most of the real findings come from:
 
 - **For each rule, name the concrete failure that would happen without it.** No nameable failure means flag it. This is the keeping-evidence test from principle 2.
-- **Is the example carrying the rule, or is it the incident that prompted the edit?** The rule states the general class. The incident belongs in a test or a linked doc. Some examples restate a case used to test or tune the rule, such as a replay input, a fixture or a past PR. Such an example makes that test prove nothing. Cut it, or take the example from outside those cases. The caller must list those cases for the reader. If the caller lists none, the reader reports that it could not run this check. Never edit an example to make a failing test pass.
+- **Is the example carrying the rule, or is it the incident that prompted the edit?** The rule states the general class. The incident belongs in a test or a linked doc. Some examples restate a case used to test or tune the rule, such as a replay input, a fixture or a past PR. Such an example makes that test prove nothing. Cut it, or take the example from outside those cases. Propose a rerun of those cases without the example. Include one case the rule was not tuned on, when one exists. If the rule misses any rerun case, propose cutting it too, unless a script or test parses what it defines. Whoever starts the audit lists those cases, any untuned case, and where they live, or says that none exist. If they do neither, report this check as not run. Never edit an example to make a failing test pass.
 - **Does it describe a state that is gone?** The script catches the common phrases. Read for the rest: a "now" that contrasts with a past, or a note about a renamed field or a removed step. Cut the sentence. Git history keeps the earlier state.
 - **Would a tool enforce this better?** A rule a linter, type, test, or assertion can check should be that instead. Prose only hopes someone reads it.
 - **Does the description trigger?** Read it as the only thing a fresh session sees. Would it fire on the words the author types, and stay quiet on a neighbour's work?
@@ -90,13 +90,15 @@ Sort every candidate into cut, compress, move to a subdoc, replace with a pointe
 
 Group mechanical findings by rule rather than by file, so a rule broken fifteen times reads as one decision instead of fifteen.
 
-Separate fixes needing no judgement (invalid frontmatter, dead links, duplicated blocks, stale paths) from those needing the owner (what a rule should say, whether an example earns its place, which of two overlapping files owns a boundary). Apply the first set on approval; propose the second and wait.
+Separate fixes needing no judgement (invalid frontmatter, dead links, duplicated blocks, stale paths) from those needing the owner (what a rule should say, whether an example earns its place, which of two overlapping files owns a boundary). Apply the first set on approval. Propose the second and wait.
+
+Below the table, list each check that did not run, and why. List each proposed rerun there too, with its cost. Run each rerun after the owner approves it, or say why it cannot run. Quote each cold-read finding you rejected or reworded, with your reason. Write these lists before asking for approval, and update them after each step 5 reread.
 
 ### 5. Re-measure
 
 Report the delta against step 0. That number is the feedback the writing model never otherwise receives.
 
-After an edit to rule text or an example, run step 2 again from a fresh agent before the commit. Typo and whitespace fixes are exempt.
+After an edit to rule text or an example, a fresh agent runs step 2 again before the commit. Stop when a reread leads to no edit of rule text or an example. After three rounds, ask the owner. A typo or whitespace fix needs no reread.
 
 ## The trap to avoid
 
