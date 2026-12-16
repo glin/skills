@@ -12,7 +12,7 @@ Instruction files drift the same way everywhere. A SKILL.md accumulates detail u
 
 1. **Measure before choosing what to audit.** Attention goes to whichever section is top of mind, which is usually the one already trimmed twice. Get the per-section word counts first and audit where the mass actually is.
 2. **Never ask whether a rule is worth its tokens.** The model running the audit is often the model that wrote the rule, and it will say yes. Ask mechanical questions with an external anchor, and require evidence for *keeping* rather than for cutting. Step 3 is the mechanical form of that for anything the file defines.
-3. **Run it cold.** A session that just added three rules should not judge them. Run at the start of a session, or from a subagent with no memory of the edits.
+3. **Run it cold.** A session that just added three rules should not judge them. Run at the start of a session, or from a subagent with no memory of the edits. Any edit to rule text or an example after the cold read needs a new cold read before the commit. Typo and whitespace fixes are exempt.
 4. **Propose, never auto-apply.** The output is a table the owner accepts or rejects line by line.
 
 ## Procedure
@@ -54,7 +54,7 @@ The script exits non-zero on an error, so it also works as a pre-commit gate. [r
 The script matches shapes. These need a reader, and this step is where most of the real findings come from:
 
 - **For each rule, name the concrete failure that would happen without it.** No nameable failure means flag it. This is the keeping-evidence test from principle 2.
-- **Is the example carrying the rule, or is it the incident that prompted the edit?** The rule states the general class. The incident belongs in a test or a linked doc.
+- **Is the example carrying the rule, or is it the incident that prompted the edit?** The rule states the general class. The incident belongs in a test or a linked doc. Some examples restate a case used to test or tune the rule, such as a replay input, a fixture or a past PR. Such an example makes that test prove nothing. Cut it, or take the example from outside those cases. The caller must list those cases for the reader. If the caller lists none, the reader reports that it could not run this check. Never edit an example to make a failing test pass.
 - **Does it describe a state that is gone?** The script catches the common phrases. Read for the rest: a "now" that contrasts with a past, or a note about a renamed field or a removed step. Cut the sentence. Git history keeps the earlier state.
 - **Would a tool enforce this better?** A rule a linter, type, test, or assertion can check should be that instead. Prose only hopes someone reads it.
 - **Does the description trigger?** Read it as the only thing a fresh session sees. Would it fire on the words the author types, and stay quiet on a neighbour's work?
