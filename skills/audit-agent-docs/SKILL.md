@@ -12,7 +12,7 @@ Instruction files drift the same way everywhere. A SKILL.md accumulates detail u
 
 1. **Measure before choosing what to audit.** Attention goes to whichever section is top of mind, which is usually the one already trimmed twice. Get the per-section word counts first and audit where the mass actually is.
 2. **Never ask whether a rule is worth its tokens.** The model running the audit is often the model that wrote the rule, and it will say yes. Ask mechanical questions with an external anchor, and require evidence for *keeping* rather than for cutting. Step 3 is the mechanical form of that for anything the file defines.
-3. **Run it cold.** A session that just added three rules should not judge them. Run at the start of a session, or from a subagent with no memory of the edits. Any edit to rule text or an example after the cold read needs a new cold read before the commit. Typo and whitespace fixes are exempt.
+3. **Run it cold.** A session that just added three rules should not judge them. Run at the start of a session, or from a subagent with no memory of the edits.
 4. **Propose, never auto-apply.** The output is a table the owner accepts or rejects line by line.
 
 ## Procedure
@@ -95,6 +95,8 @@ Separate fixes needing no judgement (invalid frontmatter, dead links, duplicated
 ### 5. Re-measure
 
 Report the delta against step 0. That number is the feedback the writing model never otherwise receives.
+
+After an edit to rule text or an example, run step 2 again from a fresh agent before the commit. Typo and whitespace fixes are exempt.
 
 ## The trap to avoid
 
