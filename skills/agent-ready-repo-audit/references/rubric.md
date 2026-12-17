@@ -148,6 +148,8 @@ Check:
 - Whether current-state architecture docs describe only current responsibilities and non-obvious constraints.
 - Whether public setup and support claims match current code and CI.
 
+Trace mandatory reading for a wording-only edit. If the repository has a shared contract, trace a change to that contract too. Identify the risk each required read addresses. Flag unrelated requirements and missing routes to affected consumers. Distinguish written requirements from observed reads. Keep safety and permission checks.
+
 Keep root instructions focused on routing, safety, and workflow facts every session needs. Put subsystem behavior in subject docs. Add a nested instruction file only for unique path-specific constraints, and point to canonical docs rather than copying them.
 
 ### Team discoverability

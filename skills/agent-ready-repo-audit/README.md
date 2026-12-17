@@ -7,6 +7,7 @@ It supports changes to the audit procedure rather than adding work to every audi
 
 - Changing a rule
 - Historical backfill
+- Required reading by task
 - Approved additions from the Arc audit comparison
 - Focused architecture critique
 
@@ -71,6 +72,12 @@ The existing documentation lane checks accuracy and duplication.
 Discoverability checks whether those documents actually answer the reader's questions.
 It does not require another instruction file or Arc's document arrangement.
 Process and ownership changes remain proposals for the repository owner.
+
+## Required reading by task
+
+The owner approved this check in session `01a28141-4555-7e31-915b-7dd1d6c4ed0c`. The spelling trials used the same task and source with different reading instructions, directories and run order. Agents read the system guide in both blanket-rule trials and skipped it in both conditional trials. Agents found the affected guides for a shared contract under both rules.
+
+A current guide can still be irrelevant to a particular edit. Trace only tasks the repository supports. A standalone tool can lack a shared contract. Keep checks that protect every file. The audit itself still needs the architecture guide. Use existing evidence and identify any assumptions about actual reading.
 
 ## Approved additions from the Arc audit comparison
 
