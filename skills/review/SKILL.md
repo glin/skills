@@ -9,8 +9,6 @@ Coordinate isolated reviewers and load the rule sources for the target. Supports
 
 This skill is the runner. It owns model selection, transport, budgets, prompt assembly, report handling, quotation checks, triage, and recording. A rule file defines what a reviewer examines and how it reports. [rules/code.md](rules/code.md) reviews a code change. [rules/plan.md](rules/plan.md) reviews a written plan before implementation. A caller can add its own rules file, as step 1 describes.
 
-Project-specific review rules stay with the caller, which owns their names and locations. Keep this public skill independent of private project instructions.
-
 [README.md](README.md) explains the reasons behind review rules. Before changing a rule, read its relevant entry and add the reason for the change in the same commit.
 
 Read [../references/owner-brief.md](../references/owner-brief.md) before preparing any worker prompt. Apply it to initial briefs, review rounds, refreshed briefs, and native or dispatched consultation and falsification rounds.
@@ -81,11 +79,32 @@ The rule selector is an ordered list of rule sources. A source is `code`, `plan`
 - `/review` loads the rule set that the target selects.
 - `/review plan <plan path>` loads the plan rules for that plan.
 - `/review rules <path or skill name>` loads only that source.
-- `/review code rules <path>` loads the code rules, then the caller's source, so the caller extends the built-in set.
+- `/review code rules <path>` loads the caller's source after `code` and any automatically added repository rules.
 
-A calling workflow passes the same selector. For a project's own pull request rules, it passes `code rules <path to the project's rules file>`. The caller names the path, and this skill never stores it.
+A calling workflow passes the same selector. When the selector includes `code` explicitly or by default, look for a tracked regular file named `REVIEW.md` at the reviewed repository's root.
 
-Load the sources in the order given, and join their rule text in that order into `{RULE_SET}`. Runner-owned rules always apply, and no rule source overrides them: report only, the working-tree warning, the allowed roots, the report destination contract, and the exact-quote evidence in the report format. On any other conflict, the later source wins.
+Run this Bash block from the reviewed repository's root. Set `review_candidate` to the reviewed commit's full SHA for an immutable review. Leave it empty for an uncommitted review.
+
+```bash
+if [ -n "${review_candidate:-}" ]; then
+  entries=$(git ls-tree "$review_candidate" -- REVIEW.md) || exit 1
+  if printf '%s\n' "$entries" | grep -Eq '^100(644|755) blob [[:xdigit:]]+[[:blank:]]REVIEW[.]md$'; then
+    printf '%s\n' 'REVIEW.md'
+    git cat-file blob "$review_candidate:REVIEW.md"
+  fi
+else
+  entries=$(git ls-files --stage -- REVIEW.md) || exit 1
+  if [ -f REVIEW.md ] && [ ! -L REVIEW.md ] &&
+    printf '%s\n' "$entries" | grep -Eq '^100(644|755) [[:xdigit:]]+ [0-3][[:blank:]]REVIEW[.]md$'; then
+    printf '%s\n' 'REVIEW.md'
+    cat REVIEW.md
+  fi
+fi
+```
+
+The first output line names the source, and all remaining bytes are its rule text. Insert the source immediately after `code`. If the caller already names that root file, use the discovered text once in its explicit position. If the lookup fails, stop and report the error. Empty output adds no source.
+
+Join the rule text in the resulting source order into `{RULE_SET}`. Runner-owned rules always apply, and no rule source overrides them: report only, the working-tree warning, the allowed roots, the report destination contract, and the exact-quote evidence in the report format. On any other conflict, the later source wins.
 
 Name at most one built-in source. An explicit `plan` needs a Markdown plan file as the target. An explicit `code` needs a change target: uncommitted changes, a commit, or a candidate. A `rules` source leaves the kind to the target. When an explicit source and the target disagree, such as `/review code plan.md` or `plan` with only commit arguments, stop before launch and name both.
 

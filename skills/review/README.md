@@ -38,7 +38,7 @@ The skill keeps the name `review`, because coordinators invoke it by name. A ren
 
 The plan rule set lives in this public skill because the runner selects it. A public runner that selected a private rule file would fail in every other installation.
 
-Naming private rules in the public runner ties unrelated repositories to unavailable instructions, so callers own project-specific rule names and locations and pass the path at each call.
+One tracked root `REVIEW.md` per repository gives shipping workflows and standalone code reviews the same rules. Both find the file automatically, so omitting a caller argument cannot skip the repository's checks.
 
 A security, design or UI rule set arrives only when a real review needs it. A rule set written ahead of its first review has no failure to name, so nothing tests its checks.
 
