@@ -26,6 +26,8 @@ LLM-assisted work leaves recognizable markers. They are noise to every human rea
 10. **Comments that are wrong about the code.** An invented name for something the code already names (a default value described as "the production shape", a flag's false branch called "the normal posture"), a doc block left on the wrong member after an insertion, a claim the lines below contradict. No vocabulary grep finds these; read each comment against the member it sits on. The invented-name form is the one the author's own read pass misses most, because the coinage still means something to the person who coined it.
 11. **Generated names that only make sense from the generator's side.** A name written into a generated artifact never appears in the generator's own interface, so it is read by whoever opens that artifact and has to stand on its own. Two ways it fails: naming the side effect that produced it, which only a reader who already knows that mechanism can decode, and reusing a word the artifact's domain already means something else by, which sends the reader looking for a feature that does not exist.
 
+12. **Awkward `X no Y` wording.** Use `has no` and pluralize countable nouns, as in `has no baked recordings`. Avoid `holding no`, `holds no`, `carries no`, and `contains no` before a noun.
+
 ## The machine-checkable half
 
 The rules above that are made of fixed vocabulary, as regular expressions. `scan.mjs` reads this block, so editing a rule here is editing what the scan looks for and the two cannot drift apart. Nothing else carries this vocabulary; do not copy it into a repo's own script.
