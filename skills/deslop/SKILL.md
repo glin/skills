@@ -14,7 +14,7 @@ LLM-assisted work leaves recognizable markers. They are noise to every human rea
 
 ## What counts as slop
 
-1. **Agent-process jargon in code or docs.** Words that describe the agent's verification process, not the software: "kill test", "oracle", "probe", "load-bearing", "belt and suspenders", "greppable", "scouted", "falsified", "smoke-tested this by...". State what the code does and the constraint it satisfies.
+1. **Agent-process jargon in code or docs.** Words that describe the agent's verification process, not the software: "kill test", "oracle", "probe", "gate", "load-bearing", "belt and suspenders", "greppable", "scouted", "falsified", "smoke-tested this by...". State what the code does and the constraint it satisfies. For "gate", write "check" or "test", or name what is checked.
 2. **Dated provenance comments.** `// fixed 2026-07-06`, `(review 2026-07-06)`, `(user feedback yesterday)`, "since the X fix landed". Git blame carries provenance; a comment states the current contract, timelessly.
 3. **References to superseded states.** Comments that explain the code by contrast with an earlier version or with a decision process: "no longer uses X because...", "we decided against Y", "passed its test so now Z". Describe the present behaviour, and only the parts of why a maintainer needs.
 4. **Reviewer-directed narration.** Comments that talk to the person merging the change ("this is correct because", "note that this now handles"), TODO ceremony that restates the diff, apology or hedging language.
@@ -45,7 +45,7 @@ The rules above that are made of fixed vocabulary, as regular expressions. `scan
     "prose-tell":     "\\b(let's|simply|robust|seamless\\w*|comprehensive|leverage[ds]?|delve|it's important to note|in summary)\\b",
     "academic":       "\\b(tautolog\\w*|by construction|orthogonal|vacuous\\w*|isomorphic|a priori|modulo)\\b",
     "academic-domain":"\\b(monotonic\\w*|canonical\\w*|degenerate|semantics)\\b",
-    "agent-jargon-domain": "\\b(probe[ds]?|probing)\\b",
+    "agent-jargon-domain": "\\b(probe[ds]?|probing|gate[ds]?|gating)\\b",
     "moral-anthro":   "\\b(honest\\w*|lies about|deserves?|wants to|happily|entitled to|gracefully|politely|naive\\w*|knows better)\\b"
   },
   "partial": ["reviewer-narr", "academic-domain", "agent-jargon-domain"],
@@ -66,7 +66,7 @@ The rules above that are made of fixed vocabulary, as regular expressions. `scan
 
 `academic-domain` is separate because those four are the domain's own word about as often as they are padding: a curve that really is monotonic, a canonical form that really is one. Treat its hits as questions. A repo answers them once in its config's `knownFalsePositives` rather than re-deciding every sweep.
 
-`agent-jargon-domain` holds `probe` alone, and is separate for the same reason. In a comment about how a change was checked it is agent jargon. In networking, hardware and diagnostic code it is the domain's own noun, and a repo full of `shape-probe.py` and `probe-payload-sizes.py` would drown in hits. Treat its hits as questions, and settle them once in `knownFalsePositives`.
+`agent-jargon-domain` holds `probe` and `gate`, and is separate for the same reason. In a comment about how a change was checked, each is agent jargon. In networking, hardware and diagnostic code `probe` is the domain's own noun, and a repo full of `shape-probe.py` and `probe-payload-sizes.py` would drown in hits. `gate` is the domain's own word for a logic gate, an audio noise gate, or a condition that switches something on and off. Treat its hits as questions, and settle them once in `knownFalsePositives`.
 
 `dated-stamp` is separate, and code-only, because a document has genres a comment does not. In a comment a bare date is provenance, which git blame already carries. In a changelog, a release note or a version history the date is the content, and a rule that flags those is wrong rather than strict. The phrase forms stay in `dated` and still fire in a document, because "fixed 2026-07-02" attaches a date to a claim wherever it is written.
 
