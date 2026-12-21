@@ -92,6 +92,8 @@ Group mechanical findings by rule rather than by file, so a rule broken fifteen 
 
 Separate fixes needing no judgement (invalid frontmatter, dead links, duplicated blocks, stale paths) from those needing the owner (what a rule should say, whether an example earns its place, which of two overlapping files owns a boundary). Apply the first set on approval. Propose the second and wait.
 
+Do not overfit new or reworded rule text to the problem being worked on. An overfitted rule follows a detail of that case, not the reason for the action. Before you propose the text, change one condition at a time. Look for a case where the reason still applies and the rule fails, and for a case where no reason for the action remains and the rule still applies. If you find one, reword the rule.
+
 Below the table, list each check that did not run, and why. List each proposed rerun there too, with its cost. Run each rerun after the owner approves it, or say why it cannot run. Quote each cold-read finding you rejected or reworded, with your reason. Write these lists before asking for approval, and update them after each step 5 reread.
 
 ### 5. Re-measure
