@@ -49,9 +49,9 @@ A reader-owned session keeps the provider's default cache lifetime, which is 1 h
 - In a terminal window, add `--attach --cache-ttl 1h`. `--attach` keeps `--add-dir` and `--log`. `--cache-ttl 1h` sets 1 hour whatever the billing mode.
 
 ```
-python3 "$SKILLS_DIR/dispatch/dispatch.py" --runner claude --owned --arc-dispatch --model claude-opus-5-5 --effort high \
+python3 "$SKILLS_DIR/dispatch/dispatch.py" --runner claude --owned --arc-dispatch --model claude-opus-5-6 --effort high \
   --name <name> --cwd <checkout> --prompt <brief>
-python3 "$SKILLS_DIR/dispatch/dispatch.py" --runner claude --attach --cache-ttl 1h --arc-dispatch --model claude-opus-5-5 --effort high \
+python3 "$SKILLS_DIR/dispatch/dispatch.py" --runner claude --attach --cache-ttl 1h --arc-dispatch --model claude-opus-5-6 --effort high \
   --name <name> --cwd <checkout> --prompt <brief> --add-dir <plan directory> --log <run folder>/coordinator.log
 ```
 

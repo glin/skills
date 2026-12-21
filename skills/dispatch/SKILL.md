@@ -91,7 +91,7 @@ An Arc `refused` acknowledgment ends a reader-owned Claude launch without `--att
    `$SKILL_DIR` is the directory that holds this SKILL.md. The harness gives that location when it loads the skill. Never search the filesystem for it. `$SKILLS_DIR` removes that path's last component as text, before filesystem traversal. Never derive it through `..`.
 
    ```
-   python3 "$SKILL_DIR/dispatch.py" --runner claude --arc-dispatch --model claude-opus-5-5 --effort high \
+   python3 "$SKILL_DIR/dispatch.py" --runner claude --arc-dispatch --model claude-opus-5-6 --effort high \
      --name code-implement-1-catalog-update-opus --cwd /abs/path/of/worktree \
      --prompt /abs/path/prompt.md --log /abs/path/worker.log --add-dir /abs/path/of/handoff/dir
    ```
