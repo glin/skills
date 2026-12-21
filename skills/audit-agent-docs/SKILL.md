@@ -36,14 +36,14 @@ Use size to set reading order. Step 2 covers every section.
 node "$SKILL_DIR/scripts/audit.mjs" both \
   --skills <skills repository>/skills \
   --claude <the CLAUDE.md> \
-  --root <skills repository>
+  --root <the repository the CLAUDE.md describes>
 ```
 
 **Point `--skills` at the source repo, not `~/.claude/skills`.** That directory also holds plugin-marketplace skills, which differ per machine and belong to nobody working here. A count taken from it cannot be compared against another machine's or acted on, and two people auditing the same skills will report different totals and both be right. Quote plugin-skill findings separately, and say that is what they are.
 
 The content checks in the rubric's content table run on each audited SKILL.md and on every `.md` file it names, by a link or by a code span that holds only the path. An audited skill is one that `--skills` selects. The checks follow each named file's own links in turn, as long as the file sits in a folder that holds an audited skill. A file outside those folders gets the checks only when a SKILL.md names it directly. Each file gets its checks once. A finding in a file inside an audited skill reports under that skill, prefixed with the file's path in the skill. A finding in any other file reports under its own `ref:<path>` label, and the summary counts those files. The duplicate-text check compares SKILL.md bodies only.
 
-Two checks read the repository, and they run only on files passed to `claude` or `--claude`, such as CLAUDE.md or AGENTS.md: whether the files, directories, and symbols the instructions name still exist, and whether a rule restates a guard the repo already executes. `--root` names that repository. Without it, each file's own folder stands in, so pass `--root` for a file whose references point elsewhere in the repo. Junctions and symlinks are followed, so a doc inside a linked-in package still counts as present. A `--root` with no path is an error.
+Two checks read the repository, and they run only on files passed to `claude` or `--claude`, such as CLAUDE.md or AGENTS.md: whether the files, directories, and symbols the instructions name still exist, and whether a rule restates a guard the repo already executes. `--root` names that repository. Without it, each file's own folder stands in, so pass `--root` for a file whose references point elsewhere in the repo. One `--root` applies to every `--claude` file, so run a separate command for each repository. Leave `--root` out for a global CLAUDE.md, which describes no single repository. Junctions and symlinks are followed, so a doc inside a linked-in package still counts as present. A `--root` with no path is an error.
 
 A skill path can be one skill directory or a directory of skills. A directory with its own `SKILL.md` counts as one skill. The summary prints how many skills and CLAUDE.md files it read. A path that does not exist, or a named category that finds nothing to read, is an error. In `both` mode you can leave out one of `--skills` and `--claude`, but not both.
 
@@ -73,6 +73,8 @@ git grep -n '<the token it produces>' -- ':!<artifact dir>'
 # who parses it
 git grep -n '<field>' -- '*.py' '*.mjs' '*.ts' '*.sh'
 ```
+
+`git grep` searches one repository, from the current folder down. Run the last two searches from the root of the repository that holds the audited file, and from the root of each other repository known to use it. To find those, check where the file is linked or installed, and which instruction files load with it, such as the global CLAUDE.md. Before you say that nothing reads a definition, list the repositories you searched.
 
 Three outcomes, hardest to cut first:
 
