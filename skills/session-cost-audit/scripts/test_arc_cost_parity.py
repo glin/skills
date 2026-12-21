@@ -530,7 +530,7 @@ class ArcFixtureTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 report = json.loads(result.stdout)
                 self.assertAlmostEqual(report["parent"]["costUsd"], expected, places=6)
-                self.assertEqual(report["parent"]["modelCosts"][0]["model"], "claude-fable-5-2")
+                self.assertEqual(report["parent"]["modelCosts"][0]["model"], model)
 
     def test_codex_6_2_direct_and_bedrock_prices(self) -> None:
         fixture_path = Path(__file__).with_name("test_transcript_usage.py")
