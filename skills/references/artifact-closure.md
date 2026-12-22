@@ -27,7 +27,17 @@ The top-level UTF-8 manifest must remain below 1 MiB. Use version 1 and `adopted
 
 ## Uncommitted run files
 
-Settle these files before you create the inventory. When a Git repository tracks the plan folder, list each run file that no commit holds:
+Settle these files before you create the inventory. 
+
+`scratch/` follows these rules, not the deletion list below:
+
+- Delete the run's own `scratch/` when the run lands or delivers its reviewed commit. First save every finding drawn from it in a record outside it, and commit that record where Git tracks the folder.
+- Keep it, with a Retained resource, when the run stops, or when a finding, reader or follow-up needs it.
+- Keep it when it holds another run's folder.
+- Before you delete it, remove each link or junction inside it without following it.
+- Never compress or pack it, including at size checks and archival.
+
+When a Git repository tracks the plan folder, list each run file that no commit holds:
 
 ```bash
 git -C <repository> status --porcelain --ignored -uall -- <run folder>

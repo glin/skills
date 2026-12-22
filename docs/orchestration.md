@@ -382,6 +382,13 @@ Triage decides whether each finding is true and in scope. That judgement needs t
 
 - Standalone resource views let plan-free runs check the disposition contract. Saving checked resource state under the plan branch rules prevents uncommitted closure edits without changing delivery authority.
 
+A run's working files go to `scratch/` in its run folder, and closing the run deletes that folder.
+Without a separate folder, each close had to judge every file, and most runs kept them all.
+One plans repository reached 21,420 untracked files, with finished reports among them.
+The rule removes links first, because some run folders held junctions into a live `node_modules`.
+A Claude worker's log is also its report, so worker logs stay outside `scratch/`.
+Packing is excluded because packed leftovers still filled the same repository.
+
 ## Conditional text in references
 
 - Every invocation loads the whole `SKILL.md`, and most of the file is text that only some runs need. Two independent audits proposed the same moves. The frozen-snapshot recovery, the target-moved carry procedure, delivery, dispatched seats, Codex waits, repeated-regression diagnosis and recorder duties now sit in `references/`. `SKILL.md` keeps one line that names the file and the trigger. Moved rules keep their wording, except for cross-references that the move broke. A trigger must name every state in which the reference applies, including a resumed run.
