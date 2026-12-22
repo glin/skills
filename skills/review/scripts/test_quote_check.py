@@ -46,6 +46,7 @@ class QuoteCheckTest(unittest.TestCase):
         write(cls.root, "lib/shared/util.py", "# lib copy\n")
         write(cls.root, "vendor/shared/util.py", "# vendor copy\n")
         write(cls.root, "docs/notes.md", "Run `make` first.\n")
+        write(cls.root, "src/flags.ts", "const ready = left || right;\nconst split = /a\\|b/;\nconst mode = \"x\\|y\";\nconst both = \"p|q\";\n")
         # A plan folder for the plan-review line format, separate from the reviewed tree.
         cls.plan_root = tempfile.mkdtemp(prefix="quote-check-plan-test-")
         write(cls.plan_root, "plan.md", "# Plan\n\nThe helper trims once.\n")
@@ -99,6 +100,26 @@ class QuoteCheckTest(unittest.TestCase):
         )
         records = self.check_plan(report)
         self.assertEqual([r["verdict"] for r in records], ["present"])
+
+    def test_plan_line_quote_with_escaped_pipes_still_matches(self) -> None:
+        # Escaping is not evidence of a wrong quote, and it does not excuse one.
+        plan = '| plan.md:3 "The helper trims once." | src/flags.ts:'
+        report = (
+            f'1 {plan}1 "ready = left \\|\\| right" | real.\n'
+            f'2 {plan}1 "ready = left \\|\\| wrong" | invented.\n'
+            f'3 {plan}2 "split = /a\\|b/" | the file holds the backslash.\n'
+            f'4 {plan}3 "mode = \\"x\\|y\\"" | escaped quote marks beside a real backslash.\n'
+            f'5 {plan}4 "both = \\"p\\|q\\"" | both escaped, both plain in the file.\n'
+        )
+        records = [r for r in self.check_plan(report) if r["side"] == "code"]
+        self.assertEqual([r["verdict"] for r in records], ["present", "absent", "present", "present", "present"])
+
+    def test_fenced_quote_with_an_added_backslash_before_a_pipe_is_rejected(self) -> None:
+        report = (
+            "At `src/flags.ts:1`:\n\n```ts\nconst ready = left \\|\\| right;\n```\n\n"
+            "FINDING: WARNING | high | src/flags.ts:1 | changed operator\n"
+        )
+        self.assertEqual([r["verdict"] for r in self.check(report)], ["absent"])
 
     def test_plan_line_with_an_absent_code_quote_is_rejected(self) -> None:
         report = '1 | plan.md:3 "The helper trims once." | src/app.py:10 "return value.trim()" | wrong.\n'

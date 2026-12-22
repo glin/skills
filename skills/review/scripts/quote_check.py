@@ -254,15 +254,17 @@ def normalize(text: str) -> str:
     return WHITESPACE.sub(" ", text).strip()
 
 
-def quote_variants(quote: str) -> list[str]:
+def quote_variants(quote: str, plan_field: bool = False) -> list[str]:
     """The quote as written, then with backslash-escaped double quotes unescaped.
     A reviewer that quotes a line holding double quotes often writes them as \\" inside
-    its own quoted field, and that text is still the file's text."""
-    variants = [quote]
-    unescaped = quote.replace('\\"', '"')
-    if unescaped != quote:
-        variants.append(unescaped)
-    return variants
+    its own quoted field, and that text is still the file's text. Pipes delimit the
+    fields of a plan review line, so a plan field also tries its escaped pipes
+    unescaped. Elsewhere an escaped pipe stays as written, because a regex that
+    loses the backslash is a different regex."""
+    variants = [quote, quote.replace('\\"', '"')]
+    if plan_field:
+        variants += [variant.replace("\\|", "|") for variant in variants]
+    return list(dict.fromkeys(variants))
 
 
 def paths_match(a: str, b: str) -> bool:
@@ -612,12 +614,12 @@ def resolve_path(root: str, raw_path: str) -> tuple[str | None, str | None]:
     return direct, None
 
 
-def find_quote_line(lines: list[str], quote: str) -> int | None:
+def find_quote_line(lines: list[str], quote: str, plan_field: bool = False) -> int | None:
     """The first 1-based line where a window sized to the quote's own line count
     contains the quote after whitespace normalization, or None if it is nowhere in
     the file. Used only after the cited window misses, to tell a real quote at the
     wrong line from one that is not in the file at all."""
-    norm_quotes = [normalize(q) for q in quote_variants(quote)]
+    norm_quotes = [normalize(q) for q in quote_variants(quote, plan_field)]
     span = quote.count("\n") + 1 + 4
     n = len(lines)
     for start in range(1, n + 1):
@@ -656,15 +658,16 @@ def _locate_quote(root: str, finding: dict, window: int) -> tuple[str, str]:
     with open(abs_path, encoding="utf-8", errors="replace") as fh:
         lines = fh.read().splitlines()
 
+    plan_field = finding.get("side") is not None
     quote_line_count = finding["quote"].count("\n") + 1
     lo = max(1, finding["line1"] - window)
     hi = min(len(lines), finding["line2"] + window + max(0, quote_line_count - 1))
     if lo <= len(lines):
         snippet = normalize("\n".join(lines[lo - 1:hi]))
-        if any(normalize(q) in snippet for q in quote_variants(finding["quote"])):
+        if any(normalize(q) in snippet for q in quote_variants(finding["quote"], plan_field)):
             return "present", f"found within lines {lo}-{hi}"
 
-    found_at = find_quote_line(lines, finding["quote"])
+    found_at = find_quote_line(lines, finding["quote"], plan_field)
     if found_at is not None:
         return (
             "present-elsewhere",
