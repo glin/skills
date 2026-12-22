@@ -978,9 +978,14 @@ def disk_rewrites(
                 data = file.read()
         except OSError:
             continue
-        if not is_text(data) or survey.frozen_by_digest(sha256(data), path):
+        if not is_text(data):
             continue
         result = rewriter.rewrite(moves.unmap(path), data)
+        # Git can store LF for a file that has CRLF on disk. The commit judged the stored bytes, so a copy
+        # that matches them before or after the rewrite, apart from line endings, follows the commit.
+        forms = [form.replace(b"\r\n", b"\n") for form in (data, result.new_data)]
+        if survey.texts.get(path) not in forms and survey.frozen_by_digest(sha256(data), path):
+            continue
         if repo.excluded(path) or repo.excluded(moves.unmap(path)):
             if result.edits and excluded is not None:
                 excluded.append(path)

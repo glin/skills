@@ -895,6 +895,19 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(read(self.root, f"archive/{report}"), "Finding.\n")
 
+    def test_a_crlf_copy_of_a_recorded_file_follows_the_commit(self) -> None:
+        git(self.root, "config", "core.autocrlf", "input")
+        record, holder = "reference/record.md", "reference/record-digest.md"
+        data = b"See [gamma](../2026-10-02-gamma/plan.md).\r\n"
+        write(self.root, record, data)
+        write(self.root, holder, f"record.md {plan_paths.sha256(data)}\n")
+        commit_file(self.root, record)
+        commit_file(self.root, holder)
+        code, out = run_main(*self.move_args())
+        self.assertEqual(code, 0, out)
+        self.assertEqual(read(self.root, record), "See [gamma](../archive/2026-10-02-gamma/plan.md).\r\n")
+        self.assertEqual(git(self.root, "status", "--porcelain", "--", record), "")
+
     def test_a_rollback_does_not_refuse_an_untracked_file_in_the_source(self) -> None:
         write(self.root, "2026-10-02-gamma/late.md", "Late.\n")
         repo = plan_paths.Repository(self.root)
