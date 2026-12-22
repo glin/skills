@@ -11,7 +11,7 @@ Instruction files drift the same way everywhere. A SKILL.md accumulates detail u
 ## Principles
 
 1. **Measure before choosing what to audit.** Attention goes to whichever section is top of mind, which is usually the one already trimmed twice. Get the per-section word counts first and audit where the mass actually is.
-2. **Never ask whether a rule is worth its tokens.** The model running the audit is often the model that wrote the rule, and it will say yes. Ask mechanical questions with an external anchor, and require evidence for *keeping* rather than for cutting. Step 3 is the mechanical form of that for anything the file defines.
+2. **Never ask whether a rule is worth its tokens.** The model running the audit is often the model that wrote the rule, and it will say yes. Ask mechanical questions with an external anchor, and require evidence for *keeping* rather than for cutting. Missing evidence flags a candidate, and step 4 decides whether to propose the cut. Step 3 is the mechanical form of that for anything the file defines.
 3. **Run it cold.** A session that just added three rules should not judge them. Run at the start of a session, or from a subagent with no memory of the edits.
 4. **Propose, never auto-apply.** The output is a table the owner accepts or rejects line by line.
 
@@ -54,7 +54,7 @@ The script exits non-zero on an error, so it also works as a pre-commit gate. [r
 The script matches shapes. These need a reader, and this step is where most of the real findings come from:
 
 - **For each rule, name the concrete failure that would happen without it.** No nameable failure means flag it. This is the keeping-evidence test from principle 2.
-- **Is the example carrying the rule, or is it the incident that prompted the edit?** The rule states the general class. The incident belongs in a test or a linked doc. Some examples restate a case used to test or tune the rule, such as a replay input, a fixture or a past PR. Such an example makes that test prove nothing. Cut it, or take the example from outside those cases. Propose a rerun of those cases without the example. Include one case the rule was not tuned on, when one exists. If the rule misses any rerun case, propose cutting it too. If step 3 says to keep what it defines, report the missed case instead. Whoever starts the audit lists those cases, any untuned case, and where they live, or says that none exist. If they do neither, report this check as not run. Never edit an example to make a failing test pass.
+- **Is the example carrying the rule, or is it the incident that prompted the edit?** The rule states the general class. The incident belongs in a test or a linked doc. Some examples restate a case used to test or tune the rule, such as a replay input, a fixture or a past PR. Such an example makes that test prove nothing. Cut it, or take the example from outside those cases. Propose a rerun of those cases without the example. Include one case the rule was not tuned on, when one exists. If the rule misses any rerun case, flag it too and take it to step 4. If step 3 says to keep what it defines, report the missed case instead. Whoever starts the audit lists those cases, any untuned case, and where they live, or says that none exist. If they do neither, report this check as not run. Never edit an example to make a failing test pass.
 - **Does it describe a state that is gone?** The script catches the common phrases. Read for the rest: a "now" that contrasts with a past, or a note about a renamed field or a removed step. Cut the sentence. Git history keeps the earlier state.
 - **Would a tool enforce this better?** A rule a linter, type, test, or assertion can check should be that instead. Prose only hopes someone reads it.
 - **Does the description trigger?** Read it as the only thing a fresh session sees. Would it fire on the words the author types, and stay quiet on a neighbour's work?
@@ -86,9 +86,22 @@ Frequency decides nothing on its own. A field written into every artifact and re
 
 When a cut is approved, add a line to the instruction file that says each existing artifact moves to the new shape at its next edit. Settled artifacts stay as they are, because a sweep across settled records costs review churn and gains nothing.
 
-### 4. Group and propose
+### 4. Test what a cut changes
 
-Sort every candidate into cut, compress, move to a subdoc, replace with a pointer to an existing guard, or keep. Emit one table: section, current words, proposed words, action, and a one-line reason.
+Reading alone can only flag a candidate. Before you propose to remove a rule, or a condition or exception in it, get the evidence that fits:
+
+- **The repository settles it.** The path that the rule names is gone, a guard already enforces the rule, or the same sessions still load the text elsewhere. No run is needed.
+- **The rule states a fact about a tool, a price or a platform.** Check the fact in every harness that loads the file.
+- **The rule tells an agent how to act.** Run its task in a throwaway fixture, with the rule and without it. Make the fixture hold the difficulty that the rule warns about. Use the least capable model that loads the file, and one model from each harness. Score the behavior that the rule governs, in the files, the tool calls or the answer. Simulate any outward action.
+- **The rule states the owner's taste, policy or authority.** No test applies. Ask the owner.
+
+Report each case for both sides, because totals can hide a case that got worse. Keep the rule if a model passes a case with it and fails that case without it. If both sides fail, the rule does not work as written, so propose a rewrite or a cut and report the failure. If both sides pass every case, propose the cut and name the cases. Never claim from equal passes that the removal improves results.
+
+A move that hides a rule from a session that needs it counts as a removal. When a run needs the owner's approval or cannot happen, list it as not tested with its cost, and do not propose the cut until its result is in.
+
+### 5. Group and propose
+
+Sort every candidate into cut, compress, move to a subdoc, replace with a pointer to an existing guard, or keep. Emit one table: section, current words, proposed words, action, and a one-line reason. Below the table, show the exact old and new text of every proposed change as a diff.
 
 Group mechanical findings by rule rather than by file, so a rule broken fifteen times reads as one decision instead of fifteen.
 
@@ -96,9 +109,9 @@ Separate fixes needing no judgement (invalid frontmatter, dead links, duplicated
 
 Do not overfit new or reworded rule text to the problem being worked on. An overfitted rule follows a detail of that case, not the reason for the action. Before you propose the text, change one condition at a time. Look for a case where the reason still applies and the rule fails, and for a case where no reason for the action remains and the rule still applies. If you find one, reword the rule.
 
-Below the table, list each check that did not run, and why. List each proposed rerun there too, with its cost. Run each rerun after the owner approves it, or say why it cannot run. Quote each cold-read finding you rejected or reworded, with your reason. Write these lists before asking for approval, and update them after each step 5 reread.
+Below the diff, list each check that did not run, and why. List each proposed rerun there too, with its cost. Run each rerun after the owner approves it, or say why it cannot run. Quote each cold-read finding you rejected or reworded, with your reason. Write these lists before asking for approval, and update them after each step 6 reread.
 
-### 5. Re-measure
+### 6. Re-measure
 
 Report each CLAUDE.md delta against step 0, and each skill delta against that skill's `size` line from step 1. That number is the feedback the writing model never otherwise receives.
 
