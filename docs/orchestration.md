@@ -115,7 +115,7 @@ The implementer uses named tests during edits and runs the declared iteration co
 - The review prompt says the implementer proved each new test. A reviewer cannot read that report and calls the proof missing.
 - A reviewer out of budget is resumed once while its cache is warm. That costs less than a new reviewer. A cold resume rewrites the reviewer's whole context, so the supplemental reviewer replaces it.
 - A supplemental reviewer reads the whole assignment. The unread files need their context.
-- A missing test is a finding, not incomplete coverage. As coverage, it buys a resume that rereads the same lines.
+- A missing test that the review rules support is a finding, not incomplete coverage. As coverage, it buys a resume that rereads the same lines.
 - The reviewer-default rule names no skill outside this repository. A public reader would look for a skill that is not there.
 
 ## Review rounds

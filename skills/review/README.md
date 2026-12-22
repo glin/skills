@@ -48,9 +48,11 @@ Under file output, saved reports keep full reviewer responses out of native comp
 
 Generated files repeat a source change, so reviewing them spends budget on copies. A defect in unchanged code is out of scope, because it must not block a change that did not cause it.
 
-A single pass over a busy diff drops quiet findings, such as a missing test, next to concrete bugs. File-by-file review and the coverage sweep keep them.
+A single pass over a busy diff drops quiet findings, such as a missing doc, next to concrete bugs. File-by-file review and the coverage sweep keep them.
 
 A conflicting reader or writer of a shared value often lives in a file the diff never opened. The beyond-diff sweep finds it, and its limit to touched symbols stops it from becoming a repository audit.
+
+A rule that only asks for missing tests makes a suite grow with each review, and nobody weighs what each test costs to run and maintain. The code rules judge tests in both directions. In two rounds on the same eight small changes, reviewers under this text asked for one and three more tests and for four test cuts each time. Under a rule that only asked for tests, they asked for six more tests and no cuts each time. Two stricter texts that spelled out more exceptions lost most of that effect, so measure a longer text before you install it.
 
 A diff that deletes one layer of a feature leaves the other layers active, and the feature stays on screen. A removal guard that reads one of two locations certifies a removal that did not happen.
 
