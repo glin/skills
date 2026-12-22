@@ -49,6 +49,16 @@ Run the normal verification gate when it is safe. Record exact pass, fail, and s
 
 Measure the distribution before optimizing tests. A large test count is not evidence of a slow suite. Identify which files, processes, browsers, waits, fixtures, or repeated setup own the elapsed time.
 
+For a full audit, or a request about tooling, tests or speed, time formatting, linting, type checking and tests separately. An agent repeats them after each change, so a slow one costs more than its CI job. Time the commands that the repository tells agents to run, in a temporary copy: once with empty caches, and once after a one-line edit. Leave the existing caches in place. A copy does not isolate databases, ports, containers or external services. If a command would change shared ones, do not run it, and report its local time as not measured. Take CI times from the step logs of several recent runs, and name the chain of jobs that decides when CI finishes. Report local and CI savings separately.
+
+Record the time of a check that finishes in a few seconds, and stop there. Any other check is slow when it takes a large share of an agent's edit-and-check cycle, or when a shorter run would make CI finish noticeably sooner. Look first for wasted work, such as serial tests, repeated setup, an unused cache, or a full run where a run of the changed files is enough. Then look for an established faster tool. Before you recommend one, run both tools in the temporary copy and compare times and results:
+
+- Linter or type checker: list the enabled rules that the new tool lacks, and confirm that it reports the same planted errors.
+- Formatter: count the files whose output differs.
+- Test runner: compare the tests found, passed, failed and skipped, and confirm that a broken assertion fails.
+
+If no trial ran, report the slow check as the finding. Name the tool under it as an untested candidate with no claimed saving.
+
 An audit that sorts items into kinds, such as duplicate tests or tests that need no browser, starts from a script-built list of every item. Every item on the list gets a verdict. A subagent report without a verdict for each listed item counts as incomplete coverage.
 
 Inventory formatters, linters, type checkers, test runners, build tools, package checks, and their CI owners. Distinguish a missing capability from an unfamiliar tool choice. Identify custom scripts that duplicate maintained tooling, then compare their exact contracts before recommending replacement.

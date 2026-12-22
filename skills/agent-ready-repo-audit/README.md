@@ -10,6 +10,7 @@ It supports changes to the audit procedure rather than adding work to every audi
 - Required reading by task
 - Approved additions from the Arc audit comparison
 - Focused architecture critique
+- Speed of routine checks
 
 ## Changing a rule
 
@@ -122,3 +123,13 @@ A broad audit can bury an architecture question under unrelated inventories and 
 Stale test results and cross-file reads from different states can support false findings. Matching results to the inspected code and setup limits that risk. Rechecking working-tree files keeps cross-file claims tied to one state. Shared coordination costs do not establish extra agent risk without a constraint that affects agents.
 
 Chat findings answer a critique without imposing a plan or code changes. An explicit plan or implementation request reaches the existing workflow for that work. Preserving useful boundaries and weighing the case for the current shape keeps recommendations proportionate. Observable checks and stop conditions limit the cost of an experiment.
+
+## Speed of routine checks
+
+Source: the owner's request in Claude Code session `f70e99e2-97ef-40a8-8931-3634f245d860` on 2026-12-21. The owner asked the audit to check whether linting, formatting and tests take a long time, and whether modern tools can replace them.
+
+A full audit of a large repository reported no speed findings. It recorded the total CI time and never timed the checks separately. One test package ran almost serially and took the whole backend test time. A formatter with a much faster replacement was found only through separate work.
+
+Agents run these checks many times in one task, so a slow check costs more than its share of CI. Wasted work comes first because a new tool does not fix serial tests. The trial on the repository's own files keeps the rubric's rule against choosing a tool for its reputation. A faster linter that misses errors is a loss of coverage.
+
+The timing applies to full audits and to requests about tooling, tests or speed. A documentation or discoverability review does not need it. A check that finishes in a few seconds needs no search for a replacement. Trials run in a temporary copy because the audit is read-only.

@@ -51,6 +51,7 @@ Check:
 - Whether generated output, dependencies, private artifacts, and linked worktrees stay outside formatting, linting, and test discovery.
 - Whether custom wrappers enforce a repository-specific contract or merely reproduce a maintained tool's native command.
 - Whether local development and CI invoke the same configuration and lockfile-resolved binaries.
+- How long formatting, linting, type checking and tests each take, and whether an established faster tool covers the same files and rules.
 
 Do not recommend a tool because it is newer, faster in another repository, or more popular. Require a measured gap such as missing checks, duplicated custom machinery, inconsistent discovery, or excessive runtime. A migration must preserve assertion execution, type checks, browser coverage, packaged behavior, and supported runtimes unless the owner changes that contract.
 
