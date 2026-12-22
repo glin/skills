@@ -37,4 +37,4 @@ Stop the timer at the start of that turn: in Claude Code by its task id, in Code
 
 ## When the timer fires
 
-Read the script's JSON output. `skipped` means the session was active, so report nothing more. For any other output, read its `state` and report it by `compaction.md` in the `arc-sessions` skill: after `queued`, write "I requested compaction after this turn." Start no new work.
+Read the script's JSON output. `skipped` means the session was active, so report nothing more. After `queued`, Arc compacts the idle session at once, usually before you read this output. When a compaction summary comes directly before the timer's notification, write "Arc compacted this session while it was idle." Otherwise, and for any other output, report the `state` by `compaction.md` in the `arc-sessions` skill. Start no new work.
