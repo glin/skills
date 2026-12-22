@@ -73,6 +73,13 @@ def commit_all(root: str, subject: str, session: str = OTHER_SESSION, date: str 
     git(root, "commit", "-q", "-m", message, env={"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date})
 
 
+def commit_file(root: str, rel: str) -> None:
+    """Commit one file by its path, as the hooks require, and leave every other change as it is."""
+    git(root, "add", rel)
+    message = f"docs: record\n\nAgent: fixture (effort none, test)\nAgent-Session: {OTHER_SESSION}\n"
+    git(root, "commit", "-q", "-m", message, "--", rel, env={"GIT_COMMITTER_DATE": OLD_DATE, "GIT_AUTHOR_DATE": OLD_DATE})
+
+
 def init_repository(root: str) -> None:
     git(root, "init", "-q", "-b", "main")
     git(root, "config", "user.email", "fixture@example.com")
@@ -584,6 +591,7 @@ class BatchMoveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.template = Fixture(make_temp(cls)).root
+        commit_file(cls.template, f"{RUN}/run.json")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -870,6 +878,44 @@ class PreflightTests(unittest.TestCase):
             code, out = run_main(*["--rollback" if arg == "--apply" else arg for arg in args])
         self.assertEqual(code, 0, out)
         self.assertEqual(snapshot(self.root), before)
+
+    def test_an_archive_move_refuses_while_its_folder_holds_an_untracked_file(self) -> None:
+        report = "2026-10-02-gamma/runs/2026-10-02-review/report.md"
+        write(self.root, report, "Finding.\n")
+        before = snapshot(self.root)
+        head = git(self.root, "rev-parse", "HEAD")
+        code, out = run_main(*self.move_args())
+        self.assertEqual(code, 1, out)
+        self.assertIn("1 untracked files in 2026-10-02-gamma. ", out)
+        self.assertIn(f"files: {report}", out)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), head)
+        commit_file(self.root, report)
+        code, out = run_main(*self.move_args())
+        self.assertEqual(code, 0, out)
+        self.assertEqual(read(self.root, f"archive/{report}"), "Finding.\n")
+
+    def test_a_rollback_does_not_refuse_an_untracked_file_in_the_source(self) -> None:
+        write(self.root, "2026-10-02-gamma/late.md", "Late.\n")
+        repo = plan_paths.Repository(self.root)
+        moves = plan_paths.MoveMap([("2026-10-02-gamma", "archive/2026-10-02-gamma", "dir")])
+        rewriter = plan_paths.Rewriter(repo, moves, plan_paths.Oracle(repo, moves, []))
+        footprint = plan_paths.Footprint(repo, moves, [])
+        found = {
+            rolling_back: any("untracked files in" in refusal for refusal in plan_paths.preflight(
+                repo, SESSION, rewriter, {}, footprint, rolling_back=rolling_back,
+            )[1])
+            for rolling_back in (False, True)
+        }
+        self.assertEqual(found, {False: True, True: False})
+
+    def test_an_ignored_file_or_a_move_outside_the_archive_does_not_refuse(self) -> None:
+        write(self.root, "2026-10-02-gamma/session.log", "log\n")
+        code, out = run_main(*self.move_args())
+        self.assertEqual(code, 0, out)
+        code, out = run_main("move", self.root, "2026-09-20-beta", "2026/09/2026-09-20-beta", "--dry-run", "--session", SESSION)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("untracked files in", out)
 
     def test_verified_quiet_refuses_an_agent_naming_the_moved_plan(self) -> None:
         path = os.path.join(self.root, "2026-10-02-gamma", "plan.md")

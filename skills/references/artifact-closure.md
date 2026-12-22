@@ -25,6 +25,25 @@ The top-level UTF-8 manifest must remain below 1 MiB. Use version 1 and `adopted
 }
 ```
 
+## Uncommitted run files
+
+Settle these files before you create the inventory. When a Git repository tracks the plan folder, list each run file that no commit holds:
+
+```bash
+git -C <repository> status --porcelain --ignored -uall -- <run folder>
+```
+
+Commit each finished record of this run. Records are reports, triage, decisions and handoffs. Run `git add -- <path>...` for new files, then `git commit -- <path>...`. Follow the calling workflow's stop and branch rules for these commits. Never force-add a file that the repository ignores.
+
+Delete a file only when all of these conditions are true:
+
+- This run created it.
+- It is a copy that `cmp` matches to a tracked file, or a script that only this run used.
+- No reader or later run needs it. Keep the `loaded-*-SKILL.md` snapshots. On a stop, keep every file that the next run reads.
+- None of its parent folders is a directory link or a junction. Git also lists the files behind a link. Remove a link itself, never the files behind it.
+
+Leave another session's files as they are, and name them in the final report. Give each file of this run that stays uncommitted a Retained resource. Its release condition is a date or an event that a later session can check.
+
 ## Identities and dispositions
 
 Run `inventory` to obtain every owned file's absolute path, size, and SHA-256. A Retained file resource copies these identity fields. It also names a specific `consumer`, supporting `evidence`, `next_owner`, and `release_condition`. Generic claims such as "old evidence" fail classification. Disposition totals include declared Removed bytes and represented Retained, Active, and Planned bytes.

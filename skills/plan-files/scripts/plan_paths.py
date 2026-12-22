@@ -36,7 +36,8 @@ The migration paths are each moved item, at its old and its new path, and each f
 reference rewrite changes. The preflight refuses a staged entry, a commit from another session in
 the last 15 minutes, and an open task run only at a migration path. Elsewhere each one is a
 preflight line. A recently changed file in a run folder never refuses, because a writer whose path
-moved finds the new one with `resolve`.
+moved finds the new one with `resolve`. A move into `archive/` refuses while its source holds an
+untracked file that no ignore rule covers.
 
 `--rollback` undoes the steps that were done, under the same journal. It refuses when a commit after
 the baseline that the migration did not make changed a migration path, or when an old path exists
@@ -1310,6 +1311,17 @@ def child_entries(folder: str, problems: list[str], keep=lambda name: True) -> l
     return found
 
 
+def untracked_in_archive_moves(repo: Repository, moves: MoveMap) -> list[tuple[str, list[str]]]:
+    """Return each source that moves into `archive/`, with the untracked files inside it that no ignore rule covers."""
+    key = (lambda path: path.casefold()) if repo.fold else (lambda path: path)
+    sources = [old for old, new, _ in moves.moves if "archive" in new.split("/") and "archive" not in old.split("/")]
+    if not sources:
+        return []
+    untracked = [path for code, path in repo.status() if code == "??"]
+    found = [(old, [path for path in untracked if key(path) == key(old) or key(path).startswith(key(old) + "/")]) for old in sources]
+    return [(old, paths) for old, paths in found if paths]
+
+
 def preflight(
     repo: Repository,
     session: str | None,
@@ -1317,6 +1329,7 @@ def preflight(
     allowed: dict[str, list],
     footprint: Footprint,
     hits: set[str] | None = None,
+    rolling_back: bool = False,
 ) -> tuple[list[str], list[str]]:
     """Return the lines to show the owner and the reasons the run must not start.
 
@@ -1328,6 +1341,8 @@ def preflight(
     `allowed` maps each path that an unfinished run's commits changed to the shared-index entries the run
     itself leaves there. Any other staged entry at a migration path, inside a moved folder too, refuses the run.
     An unrelated agent process is a line. An agent naming an absolute migration path refuses.
+    A move into `archive/` refuses while its source holds an untracked file that no ignore rule covers.
+    A rollback skips that check, because it moves nothing into the archive.
     A folder above the runs whose metadata cannot be read refuses wherever it sits.
     """
     lines, refusals = [], []
@@ -1340,6 +1355,11 @@ def preflight(
     if others:
         lines.append(
             f"{len(others)} staged entries in the shared index outside the migration paths stay staged: " + ", ".join(others[:LIST_LIMIT])
+        )
+    for source, paths in [] if rolling_back else untracked_in_archive_moves(repo, rewriter.moves):
+        refusals.append(
+            f"{len(paths)} untracked files in {source}. Commit each record and delete only your own scratch, never through "
+            "a link. Ask about another session's files: " + ", ".join(paths[:LIST_LIMIT])
         )
     now = time.time()
     since = int(now) - RECENT_SECONDS
@@ -2310,6 +2330,7 @@ def main(argv: list[str] | None = None, out=None) -> int:
                 oracle = Oracle(repo, moves, list(repo.ls_tree("HEAD")))
                 lines, refusals = preflight(
                     repo, args.session, Rewriter(repo, moves, oracle), expected_index(repo, state), journal_footprint(repo, state, moves),
+                    rolling_back=True,
                 )
                 for line in lines:
                     print(f"preflight: {line}", file=out)
